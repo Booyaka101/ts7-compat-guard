@@ -1150,13 +1150,19 @@ section('v3.1: CLI');
 test('worked example prints exactly the two WARNING lines, exit 0', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked')]);
   assert.strictEqual(code, 0);
-  assert.ok(/\[installed tree\]\s+\(target: typescript 7\.0\.2\)/.test(out), out);
+  assert.ok(/\[installed tree\]\s+\(target: typescript 7\.1\.1-rc\)/.test(out), out);
   const warnings = out.split('\n').filter((l) => /^\s*WARNING:/.test(l));
   assert.deepStrictEqual(warnings.map((l) => l.trim()), [
-    'WARNING: @typescript-eslint/parser 8.67.0 — declares peerDependencies.typescript ">=4.8.4 <6.1.0", which excludes 7.0.2',
-    'WARNING: svelte-check 4.7.5 — declares peerDependencies.typescript "^5.0.0 || ^6.0.0", which excludes 7.0.2',
+    'WARNING: @typescript-eslint/parser 8.67.0 — declares peerDependencies.typescript ">=4.8.4 <6.1.0", which excludes 7.1.1-rc',
+    'WARNING: svelte-check 4.7.5 — declares peerDependencies.typescript "^5.0.0 || ^6.0.0", which excludes 7.1.1-rc',
   ]);
   assert.ok(/2 warning\(s\) — these will not resolve against TypeScript 7\./.test(out), out);
+});
+test('--target-ts 7.0.2 overrides the 7.1.1-rc default for peer scans', () => {
+  const { code, out } = runCli(['--dir', FIX('peer-worked'), '--target-ts', '7.0.2']);
+  assert.strictEqual(code, 0);
+  assert.ok(/\[installed tree\]\s+\(target: typescript 7\.0\.2\)/.test(out), out);
+  assert.ok(/excludes 7\.0\.2/.test(out), out);
 });
 test('--strict-peers -> CONFLICT lines, exit 1', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked'), '--strict-peers']);
@@ -1173,7 +1179,7 @@ test('unbounded fixture prints no peer section, exit 0', () => {
 });
 test('optional peer says so in the message', () => {
   const { out } = runCli(['--dir', FIX('peer-optional')]);
-  assert.ok(/opt-peer-tool 2\.0\.0 — declares peerDependencies\.typescript "\^5\.0\.0", which excludes 7\.0\.2 \(optional peer — lower confidence; an optional peer does not always block an install\)/.test(out), out);
+  assert.ok(/opt-peer-tool 2\.0\.0 — declares peerDependencies\.typescript "\^5\.0\.0", which excludes 7\.1\.1-rc \(optional peer — lower confidence; an optional peer does not always block an install\)/.test(out), out);
 });
 test('--target-ts changes the target (5.4.5 satisfies both ranges)', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked'), '--target-ts', '5.4.5']);
@@ -2021,6 +2027,273 @@ runs:
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+}
+
+// ==================== v3.5: TypeScript 7.1 RC support ====================
+section('v3.5: TypeScript 7.1 target-version helpers');
+test('DEFAULT_TS_TARGET is 7.1.1-rc', () => {
+  assert.strictEqual(core.DEFAULT_TS_TARGET, '7.1.1-rc');
+});
+test('isTs71Version: 7.1.0-beta.* and 7.1.1-rc are 7.1+, 7.0.2 and 6.x are not', () => {
+  assert.strictEqual(core.isTs7Version('7.1.0-beta.1'), true);
+  assert.strictEqual(core.isTs7Version('7.1.1-rc'), true);
+  assert.strictEqual(core.isTs71Version('7.1.0-beta'), true);
+  assert.strictEqual(core.isTs71Version('7.1.0-beta.1'), true);
+  assert.strictEqual(core.isTs71Version('7.1.0'), true);
+  assert.strictEqual(core.isTs71Version('7.1.1-rc'), true);
+  assert.strictEqual(core.isTs71Version('7.2.0-dev.20261205.1'), true);
+  assert.strictEqual(core.isTs71Version('8.0.0-alpha.1'), true);
+  assert.strictEqual(core.isTs71Version('7.0.2'), false);
+  assert.strictEqual(core.isTs71Version('7.0.0'), false);
+  assert.strictEqual(core.isTs71Version('6.9.0'), false);
+  assert.strictEqual(core.isTs71Version(null), false);
+  assert.strictEqual(core.isTs71Version('bogus'), false);
+});
+test('analyze resolves ts71 and effectiveTs71 for ^7.1.1-rc and installed beta', () => {
+  const r = core.analyze({ devDependencies: { typescript: '^7.1.1-rc' } });
+  assert.strictEqual(r.ts7, true);
+  assert.strictEqual(r.ts71, true);
+  assert.strictEqual(r.typescript.effectiveVersion, '7.1.1-rc');
+  assert.strictEqual(r.typescript.effectiveTs71, true);
+
+  const dir = TMP('.tmp-inst71');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: 'beta' } }),
+    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version: '7.1.0-beta.1' }),
+  });
+  try {
+    const inst = core.analyzeDir(dir);
+    assert.strictEqual(inst.ts7, true);
+    assert.strictEqual(inst.ts71, true);
+    assert.strictEqual(inst.typescript.effectiveTs71, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+section('v3.5: tsconfig contentMappers & es2026');
+test('readTsconfig preserves contentMappers and shallow-inherits via extends', () => {
+  const dir = TMP('.tmp-cm-extends');
+  writeTree(dir, {
+    'base.json': JSON.stringify({
+      compilerOptions: { strict: true },
+      contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
+    }),
+    'child.json': JSON.stringify({ extends: './base.json' }),
+    'cleared.json': JSON.stringify({ extends: './base.json', contentMappers: [] }),
+  });
+  try {
+    const base = tsc.readTsconfig(path.join(dir, 'base.json'));
+    assert.strictEqual(base.contentMappers.length, 1);
+    assert.strictEqual(base.contentMappers[0].package, '@vue/content-mapper');
+    const child = tsc.readTsconfig(path.join(dir, 'child.json'));
+    assert.strictEqual(child.contentMappers.length, 1);
+    const cleared = tsc.readTsconfig(path.join(dir, 'cleared.json'));
+    assert.deepStrictEqual(cleared.contentMappers, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+test('contentMappers: conflict on 7.0.x, warning on <7.0, advisory on 7.1+', () => {
+  const raw = '{\n  "compilerOptions": {\n    "strict": true\n  },\n  "contentMappers": [\n    { "package": "@vue/content-mapper", "extensions": [".vue"] }\n  ]\n}';
+  const parsed = {
+    options: { strict: true },
+    references: [],
+    contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
+    raw,
+  };
+
+  const on70 = tsc.evaluateTsconfig(parsed, { ts7: true, ts71: false, tsVersion: '7.0.2', deps: {} });
+  assert.strictEqual(on70.findings.length, 1);
+  assert.strictEqual(on70.findings[0].id, 'content-mappers');
+  assert.strictEqual(on70.findings[0].severity, 'conflict');
+  assert.strictEqual(on70.findings[0].line, 5);
+  assert.strictEqual(on70.advisories.length, 0);
+
+  const on6 = tsc.evaluateTsconfig(parsed, { ts7: false, ts71: false, tsVersion: '6.5.0', deps: {} });
+  assert.strictEqual(on6.findings.length, 1);
+  assert.strictEqual(on6.findings[0].severity, 'warning');
+  assert.strictEqual(on6.advisories.length, 0);
+
+  const on71 = tsc.evaluateTsconfig(parsed, { ts7: true, ts71: true, tsVersion: '7.1.1-rc', deps: {} });
+  assert.strictEqual(on71.findings.length, 0);
+  assert.strictEqual(on71.advisories.length, 1);
+  assert.strictEqual(on71.advisories[0].id, 'content-mappers-run-external-code');
+  assert.strictEqual(on71.advisories[0].line, 5);
+  assert.ok(/--runExternalCode/.test(on71.advisories[0].reason));
+
+  const onBeta = tsc.evaluateTsconfig(parsed, { ts7: true, tsVersion: '7.1.0-beta.1', deps: {} });
+  assert.strictEqual(onBeta.findings.length, 0);
+  assert.strictEqual(onBeta.advisories.length, 1);
+
+  const empty = tsc.evaluateTsconfig(
+    { options: { strict: true }, references: [], contentMappers: [], raw: '' },
+    { ts7: true, ts71: false, tsVersion: '7.0.2', deps: {} }
+  );
+  assert.strictEqual(empty.findings.length, 0);
+  assert.strictEqual(empty.advisories.length, 0);
+});
+test('es2026 target and lib: clean on 7.1+, conflict on 7.0.2 and 6.0.3, warning when unknown', () => {
+  const rawTarget = '{\n  "compilerOptions": {\n    "target": "es2026",\n    "strict": true\n  }\n}';
+  const rawLib = '{\n  "compilerOptions": {\n    "lib": ["es2026", "dom"],\n    "strict": true\n  }\n}';
+
+  assert.strictEqual(
+    tsc.evaluateTsconfig({ options: { target: 'es2026', strict: true }, raw: rawTarget }, { ts7: true, tsVersion: '7.1.1-rc' }).findings.length,
+    0
+  );
+  assert.strictEqual(
+    tsc.evaluateTsconfig({ options: { lib: ['ES2026', 'DOM'], strict: true }, raw: rawLib }, { ts7: true, tsVersion: '7.1.0-beta' }).findings.length,
+    0
+  );
+
+  const on70Target = tsc.evaluateTsconfig({ options: { target: 'es2026', strict: true }, raw: rawTarget }, { ts7: true, tsVersion: '7.0.2' });
+  assert.strictEqual(on70Target.findings.length, 1);
+  assert.strictEqual(on70Target.findings[0].id, 'es2026');
+  assert.strictEqual(on70Target.findings[0].severity, 'conflict');
+  assert.strictEqual(on70Target.findings[0].line, 3);
+
+  const on70Lib = tsc.evaluateTsconfig({ options: { lib: ['es2026', 'dom'], strict: true }, raw: rawLib }, { ts7: true, tsVersion: '7.0.2' });
+  assert.strictEqual(on70Lib.findings.length, 1);
+  assert.strictEqual(on70Lib.findings[0].id, 'es2026');
+  assert.strictEqual(on70Lib.findings[0].option, 'lib');
+  assert.strictEqual(on70Lib.findings[0].line, 3);
+
+  const on6Target = tsc.evaluateTsconfig({ options: { target: 'es2026', strict: true }, raw: rawTarget }, { ts7: false, tsVersion: '6.0.3' });
+  assert.strictEqual(on6Target.findings[0].severity, 'conflict');
+
+  const onUnknown = tsc.evaluateTsconfig({ options: { target: 'es2026', strict: true }, raw: rawTarget }, {});
+  assert.strictEqual(onUnknown.findings[0].severity, 'warning');
+});
+
+section('v3.5: worked example (Vue 3.5+ @vue/content-mapper)');
+test('worked example: --target-ts 7.0.2 reports conflict; 7.1.1-rc reports 0 conflicts + --runExternalCode advisory', () => {
+  const on702 = runCli(['--dir', FIX('ts71-vue-mapper'), '--target-ts', '7.0.2']);
+  assert.strictEqual(on702.code, 1, on702.out);
+  assert.ok(/\[tsconfig\.json\]\s+\(target: typescript 7\.0\.2\)/.test(on702.out), on702.out);
+  assert.ok(/CONFLICT: contentMappers/.test(on702.out), on702.out);
+  assert.ok(/CONFLICT: target — target "es2026" requires TypeScript 7\.1\+/.test(on702.out), on702.out);
+
+  const on711 = runCli(['--dir', FIX('ts71-vue-mapper'), '--target-ts', '7.1.1-rc']);
+  assert.strictEqual(on711.code, 0, on711.out);
+  assert.ok(!/CONFLICT:/.test(on711.out), on711.out);
+  assert.ok(/ADVISORY: contentMappers requires --runExternalCode/.test(on711.out), on711.out);
+  assert.ok(/tsc --noEmit --runExternalCode/.test(on711.out), on711.out);
+  assert.ok(/1 advisory\(ies\)/.test(on711.out), on711.out);
+
+  const defaultRun = runCli(['--dir', FIX('ts71-vue-mapper'), '--json']);
+  assert.strictEqual(defaultRun.code, 0, defaultRun.out);
+  const j = JSON.parse(defaultRun.out);
+  assert.strictEqual(j.ts71, undefined); // jsonReport stays clean at top level
+  assert.strictEqual(j.typescript.effectiveTs71, true);
+  assert.strictEqual(j.conflictCount, 0);
+  assert.strictEqual(j.advisoryCount, 1);
+  assert.strictEqual(j.status, 'advisory');
+  assert.strictEqual(j.advisories[0].id, 'content-mappers-run-external-code');
+  assert.strictEqual(j.advisories[0].line, 8);
+});
+test('SARIF for ts71-vue-mapper: error on 7.0.2, note on 7.1.1-rc at exact line', () => {
+  const s702 = sarif.buildSarif([core.analyzeDir(FIX('ts71-vue-mapper'), { targetTs: '7.0.2' })], { root: FIX('ts71-vue-mapper') });
+  const cmErr = s702.runs[0].results.find((r) => r.ruleId === 'ts7-compat/tsconfig/content-mappers');
+  assert.ok(cmErr);
+  assert.strictEqual(cmErr.level, 'error');
+  assert.strictEqual(cmErr.locations[0].physicalLocation.region.startLine, 8);
+
+  const s711 = sarif.buildSarif([core.analyzeDir(FIX('ts71-vue-mapper'), { targetTs: '7.1.1-rc' })], { root: FIX('ts71-vue-mapper') });
+  assert.strictEqual(s711.runs[0].results.length, 1);
+  assert.strictEqual(s711.runs[0].results[0].ruleId, 'ts7-compat/risk/content-mappers-run-external-code');
+  assert.strictEqual(s711.runs[0].results[0].level, 'note');
+  assert.strictEqual(s711.runs[0].results[0].locations[0].physicalLocation.region.startLine, 8);
+});
+
+section('v3.5: db refresh & version labels');
+test('db.json refreshed to 2026-12-05 -> dbStaleness stale: false (days: 0)', () => {
+  assert.strictEqual(core.dbDoc.generatedAt, '2026-12-05');
+  for (const [name, entry] of Object.entries(core.builtinDb)) {
+    assert.strictEqual(entry.checkedAt, '2026-12-05', name);
+  }
+  const stale = core.dbStaleness(core.dbDoc.generatedAt, Date.parse('2026-12-05'));
+  assert.deepStrictEqual(stale, { stale: false, generatedAt: '2026-12-05', days: 0 });
+  assert.ok(/contentMappers|@vue\/content-mapper/.test(core.builtinDb['vue-tsc'].fix));
+  assert.ok(/typescript\/sync/.test(core.builtinDb['typescript-eslint'].reason));
+  assert.ok(/typescript\/sync/.test(core.builtinDb['ts-morph'].reason));
+  assert.ok(/typescript\/sync/.test(core.builtinDb.tsup.reason));
+});
+test('report & SARIF labels match 7.1+ vs 7.0', () => {
+  const r71 = core.analyze({ devDependencies: { typescript: '^7.1.1-rc', 'ts-morph': '^28.0.0' } });
+  const text71 = report.humanReport(r71, { color: false }).join('\n');
+  assert.ok(/TypeScript 7\.1 detected/.test(text71), text71);
+  assert.ok(/will break under TypeScript 7\./.test(text71), text71);
+
+  const s = sarif.buildSarif([r71], { root: process.cwd() });
+  const rule = s.runs[0].tool.driver.rules.find((x) => x.id === 'ts7-compat/dep/ts-morph');
+  assert.strictEqual(rule.shortDescription.text, 'ts-morph is incompatible with TypeScript 7');
+});
+test('Layout B alias and lockfile 7.1.1-rc propagate ts71 to tsconfig; invalid targetTs throws with peers:false', () => {
+  const aliasDir = TMP('.tmp-alias71');
+  writeTree(aliasDir, {
+    'package.json': JSON.stringify({
+      devDependencies: {
+        typescript: 'npm:@typescript/typescript6@^6.0.2',
+        '@typescript/native': 'npm:typescript@^7.1.1-rc',
+      },
+    }),
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { target: 'es2026', strict: true },
+      contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
+    }),
+  });
+  try {
+    const r = core.analyzeDir(aliasDir);
+    assert.strictEqual(r.ts7, true);
+    assert.strictEqual(r.ts71, true);
+    assert.strictEqual(r.tsconfig.findings.length, 0);
+    assert.strictEqual(r.risks.length, 1);
+    assert.strictEqual(r.risks[0].id, 'content-mappers-run-external-code');
+    const txt = report.humanReport(r, { color: false }).join('\n');
+    assert.ok(/TypeScript 7\.1 detected via "@typescript\/native"/.test(txt), txt);
+  } finally {
+    fs.rmSync(aliasDir, { recursive: true, force: true });
+  }
+
+  const lockDir = TMP('.tmp-lock71');
+  writeTree(lockDir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: 'rc' } }),
+    'package-lock.json': JSON.stringify({
+      lockfileVersion: 3,
+      packages: { 'node_modules/typescript': { version: '7.1.1-rc' } },
+    }),
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { target: 'es2026', strict: true },
+      contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
+    }),
+  });
+  try {
+    const r = core.analyzeDir(lockDir);
+    assert.strictEqual(r.ts71, true);
+    assert.strictEqual(r.typescript.effectiveSource, 'lockfile');
+    assert.strictEqual(r.tsconfig.findings.length, 0);
+    assert.strictEqual(r.risks.length, 1);
+  } finally {
+    fs.rmSync(lockDir, { recursive: true, force: true });
+  }
+
+  assert.throws(
+    () => core.analyzeDir(FIX('ts71-vue-mapper'), { peers: false, targetTs: 'nope' }),
+    /EBADTARGET|invalid target/
+  );
+});
+
+if (fs.existsSync(DIST)) {
+  section('v3.5: bundled dist');
+  test('dist bundle worked example: target-ts 7.0.2 fails, 7.1.1-rc passes with advisory', () => {
+    const bad = spawnAction({ 'INPUT_PACKAGE-DIR': FIX('ts71-vue-mapper'), 'INPUT_TARGET-TS': '7.0.2', INPUT_MODE: 'fail' }, DIST);
+    assert.strictEqual(bad.status, 1, bad.stdout);
+    assert.ok(/::error file=.*tsconfig\.json,line=8.*contentMappers/.test(bad.stdout), bad.stdout);
+
+    const ok = spawnAction({ 'INPUT_PACKAGE-DIR': FIX('ts71-vue-mapper'), 'INPUT_TARGET-TS': '7.1.1-rc', INPUT_MODE: 'fail' }, DIST);
+    assert.strictEqual(ok.status, 0, ok.stdout);
+    assert.ok(/::notice file=.*tsconfig\.json,line=8.*--runExternalCode/.test(ok.stdout), ok.stdout);
   });
 }
 

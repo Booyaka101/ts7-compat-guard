@@ -22,9 +22,10 @@ const SHIM_PACKAGE = '@typescript/typescript6';
 const SHIM_HELP_URI = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/';
 const STALE_DB_DAYS = 60;
 
-// Default TypeScript version the installed-tree peer scan tests ranges against:
-// the npm dist-tag `latest` as of 2026-08-11. Overridable with --target-ts.
-const DEFAULT_TS_TARGET = '7.0.2';
+// Default TypeScript version the installed-tree peer scan (and explicit
+// --target-ts fallback) tests against: the npm dist-tag `rc` (7.1.1-rc,
+// released 2026-12-04). Overridable with --target-ts.
+const DEFAULT_TS_TARGET = '7.1.1-rc';
 // A version far above anything real: a range that admits it has no upper bound.
 // (Same probe as db --check — the bounded-range doctrine has one definition.)
 const UNBOUNDED_PROBE = '9999.9999.9999';
@@ -127,6 +128,22 @@ function detectShim(deps) {
 /** Version-level TS7 test, prerelease-inclusive (7.1.0-dev.x is still TS7). */
 function isTs7Version(v) {
   return semver.satisfies(v, '>=7.0.0', { includePrerelease: true }) || semver.major(v) >= 7;
+}
+
+/**
+ * Version-level TS 7.1+ test, prerelease-inclusive (7.1.0-beta.* and 7.1.1-rc
+ * count as TypeScript 7.1+). node-semver orders 7.1.0-beta below 7.1.0 even
+ * with includePrerelease, so check major/minor directly as well.
+ */
+function isTs71Version(v) {
+  if (!v) return false;
+  const p = semver.parse(v, { includePrerelease: true }) || semver.coerce(v, { includePrerelease: true });
+  if (!p) return false;
+  return (
+    semver.satisfies(p.version, '>=7.1.0', { includePrerelease: true }) ||
+    p.major > 7 ||
+    (p.major === 7 && p.minor >= 1)
+  );
 }
 
 /**
@@ -392,20 +409,27 @@ function isUnboundedRange(range) {
  * TS6 API shim are excluded.
  *
  * @param {string[]} nodeModulesDirs directories that may contain a node_modules
- * @param {string} [targetVersion] exact version to test ranges against (default 7.0.2)
+ * @param {string} [targetVersion] exact version to test ranges against (default 7.1.1-rc)
  * @param {object} [opts]
  * @param {Set<string>} [opts.seen] shared realpath set (dedupes across packages in a monorepo scan)
  * @param {number} [opts.maxDepth] nested node_modules depth bound
  * @returns {{ ran: boolean, target: string, findings: Array, treesScanned: number,
  *             packagesInspected: number, packagesWithTsPeer: number, skipped: number }}
  */
-function scanInstalledPeers(nodeModulesDirs, targetVersion, opts = {}) {
+function validateTargetTs(targetVersion) {
   const target = String(targetVersion == null ? DEFAULT_TS_TARGET : targetVersion).trim();
   if (!semver.valid(target)) {
-    const err = new Error(`invalid target TypeScript version "${target}" — must be an exact semver version like 7.0.2`);
+    const err = new Error(
+      `invalid target TypeScript version "${target}" — must be an exact semver version like ${DEFAULT_TS_TARGET}`
+    );
     err.code = 'EBADTARGET';
     throw err;
   }
+  return target;
+}
+
+function scanInstalledPeers(nodeModulesDirs, targetVersion, opts = {}) {
+  const target = validateTargetTs(targetVersion);
   const maxDepth = opts.maxDepth == null ? PEER_SCAN_MAX_DEPTH : opts.maxDepth;
   const seen = opts.seen || new Set();
   const byKey = new Set();
@@ -702,7 +726,9 @@ function analyze(pkg, opts = {}) {
     }
   }
   const tsEffectiveTs7 = tsEffective.version != null && isTs7Version(tsEffective.version);
+  const tsEffectiveTs71 = tsEffective.version != null && isTs71Version(tsEffective.version);
   const ts7 = tsEffectiveTs7 || !!ts7Alias;
+  const ts71 = tsEffectiveTs71 || (!!ts7Alias && isTs71Version(ts7Alias.resolved));
   // --strict-undetermined: an unprovable version is treated as TypeScript 7 for
   // severity, so a scan that cannot prove safety fails instead of passing.
   const assumedTs7 = !ts7 && !!tsUndetermined && opts.strictUndetermined === true;
@@ -822,6 +848,7 @@ function analyze(pkg, opts = {}) {
 
   const result = {
     ts7,
+    ts71,
     typescript: {
       raw: tsInfo.raw,
       resolved: tsInfo.resolved,
@@ -830,6 +857,7 @@ function analyze(pkg, opts = {}) {
       effectiveVersion: tsEffective.version,
       effectiveSource: tsEffective.source,
       effectiveTs7: tsEffectiveTs7,
+      effectiveTs71: tsEffectiveTs71,
       lockfile: tsLockfile,
       inherited: !!inheritedSpec,
       undetermined: tsUndetermined,
@@ -861,7 +889,7 @@ function analyze(pkg, opts = {}) {
     peerFindings,
     peerScan,
     name: pkg.name,
-    tsconfig: { present: false, path: null, absPath: null, findings: [], parseError: null, unresolvedExtends: [] },
+    tsconfig: { present: false, path: null, absPath: null, target: null, findings: [], parseError: null, unresolvedExtends: [] },
     risks: [],
   };
   return finalize(result);
@@ -930,9 +958,20 @@ function analyzeDir(dir, opts = {}) {
 
   if (opts.tsconfig !== false) {
     const deps = mergeDeps(pkg);
+    const resolvedVersion =
+      result.typescript.effectiveVersion ||
+      (result.typescript.ts7Alias && result.typescript.ts7Alias.resolved) ||
+      null;
+    const explicitTarget = opts.targetTs != null ? validateTargetTs(opts.targetTs) : null;
+    const tsVersionForConfig = explicitTarget || resolvedVersion;
+    const ts7ForConfig = explicitTarget
+      ? isTs7Version(explicitTarget)
+      : result.ts7 || result.typescript.assumedTs7;
+    const ts71ForConfig = tsVersionForConfig ? isTs71Version(tsVersionForConfig) : false;
     const ts = tsconfig.analyzeTsconfigDir(dir, {
-      ts7: result.ts7 || result.typescript.assumedTs7,
-      tsVersion: result.typescript.effectiveVersion,
+      ts7: ts7ForConfig,
+      ts71: ts71ForConfig,
+      tsVersion: tsVersionForConfig,
       deps,
       root: dir,
     });
@@ -940,6 +979,7 @@ function analyzeDir(dir, opts = {}) {
       present: ts.present,
       path: ts.path,
       absPath: ts.absPath,
+      target: explicitTarget,
       findings: ts.findings,
       parseError: ts.parseError,
       unresolvedExtends: ts.unresolvedExtends,
@@ -1078,6 +1118,7 @@ module.exports = {
   detectShim,
   detectTs7Alias,
   isTs7Version,
+  isTs71Version,
   readInstalledTypescript,
   readLockfileTypescript,
   classifyUnresolvableSpec,

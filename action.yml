@@ -39,8 +39,8 @@ inputs:
     default: 'true'
   target-ts:
     description: >-
-      TypeScript version the installed-tree peer scan tests peer ranges
-      against (exact version, e.g. "7.0.2"). Defaults to 7.0.2.
+      Target TypeScript version for the installed-tree peer scan and
+      target-specific tsconfig rules (exact version, e.g. "7.1.1-rc"). Defaults to 7.1.1-rc.
     required: false
     default: ''
   strict-peers:
