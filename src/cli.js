@@ -20,8 +20,8 @@ so no false positives):
   2. the installed tree: every node_modules package whose BOUNDED
      peerDependencies.typescript range excludes the target TypeScript
      (catches transitive deps; unbounded ranges like '*' are never evidence)
-  3. tsconfig.json options removed in TypeScript 7.0 (with exact line numbers)
-  4. behavioural advisories (strict-by-default, emitDecoratorMetadata, …)
+  3. tsconfig.json options removed in TypeScript 7.0 or requiring 7.1+ (with exact line numbers)
+  4. behavioural advisories (strict-by-default, emitDecoratorMetadata, contentMappers, …)
 
 A normal scan is fully offline — it reads package.json / tsconfig.json /
 node_modules/*/package.json and never touches the network. The only network
@@ -50,8 +50,8 @@ Options:
   --ignore <list>     Comma-separated package names to exclude from conflicts
   --db <path>         Path to a JSON file of extra db entries to merge
                       ({ "pkg": { "reason", "fix" } })
-  --target-ts <v>     TypeScript version the installed-tree peer scan tests
-                      ranges against (exact version; default: 7.0.2)
+  --target-ts <v>     Target TypeScript version for the installed-tree peer scan
+                      and target-specific tsconfig checks (exact version; default: 7.1.1-rc)
   --strict-peers      Promote installed-tree peer findings from warning to
                       conflict (they then fail --mode fail). Off by default: a
                       bounded peer range excluding 7.x proves an install-time
@@ -75,9 +75,10 @@ Config file (.ts7guardrc.json in --dir):
 Exit codes:
   0  no build-breaking conflicts (or mode=warn). Warnings/advisories and
      installed-tree peer findings (without --strict-peers) do not fail.
-  1  a build-breaking TypeScript 7.0 conflict is present (mode=fail):
-     a Compiler-API dependency on TS7, a removed tsconfig option on TS7,
-     or an installed-tree peer finding under --strict-peers
+  1  a build-breaking TypeScript 7 conflict is present (mode=fail):
+     a Compiler-API dependency on TS7, a removed or 7.1-only tsconfig option
+     against a pre-supporting target, or an installed-tree peer finding under
+     --strict-peers
   2  usage / runtime error (e.g. no package.json)
 `;
 
@@ -152,7 +153,7 @@ function parseArgs(argv) {
   }
   if (opts.targetTs != null && !require('semver').valid(String(opts.targetTs).trim())) {
     throw new UsageError(
-      `--target-ts must be an exact semver version like 7.0.2, got '${opts.targetTs}'`
+      `--target-ts must be an exact semver version like 7.1.1-rc, got '${opts.targetTs}'`
     );
   }
   return opts;

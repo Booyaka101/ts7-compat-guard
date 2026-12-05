@@ -1,180 +1,180 @@
 {
-  "generatedAt": "2026-09-27",
+  "generatedAt": "2026-12-05",
   "packages": {
     "@vue/language-tools": {
-      "reason": "Uses TypeScript Compiler API programmatic layer, absent in TypeScript 7.0 until 7.1",
-      "fix": "Pin typescript to ^6.x, or install @typescript/typescript6 and configure alias",
+      "reason": "TypeScript 7.0 lacked a programmatic Compiler API; TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and content mappers, while @vue/language-tools still wraps the legacy Compiler API.",
+      "fix": "Adopt @vue/content-mapper with tsconfig `contentMappers` on TypeScript 7.1+ (`tsc --noEmit --runExternalCode`), use @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/vuejs/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "volar": {
-      "reason": "Same as @vue/language-tools (predecessor package)",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Same as @vue/language-tools (predecessor package built on the legacy TypeScript Compiler API)",
+      "fix": "Migrate to @vue/content-mapper on TypeScript 7.1+, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://www.npmjs.com/package/volar",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@volar/typescript": {
-      "reason": "Uses TypeScript Compiler API",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Uses the legacy TypeScript Compiler API (absent in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs and contentMappers in 7.1), with peer range <7",
+      "fix": "Upgrade frameworks to TypeScript 7.1 content mappers where available, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/volarjs/volar.js/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@astrojs/language-server": {
-      "reason": "Uses TypeScript Compiler API for Astro template type-checking",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Uses the legacy TypeScript Compiler API for Astro template type-checking (lacked in 7.0; TS 7.1 restores modular APIs and content mappers)",
+      "fix": "Pin typescript to ^6.x, or use @typescript/typescript6 side-by-side until Astro adopts TypeScript 7.1 content mappers",
       "ts7Status": "none",
       "source": "https://github.com/withastro/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "svelte-language-server": {
-      "reason": "Uses TypeScript Compiler API for Svelte template type-checking",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Uses the legacy TypeScript Compiler API for Svelte template type-checking; v0.18.8 peer range excludes TypeScript 7.x",
+      "fix": "Pin typescript to ^6.x until svelte-language-server adopts TypeScript 7.1 modular APIs or content mappers",
       "ts7Status": "none",
       "source": "https://github.com/sveltejs/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@angular/compiler-cli": {
-      "reason": "Uses TypeScript Compiler API for Angular template type-checking",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Uses the legacy TypeScript Compiler API for Angular template type-checking; v22.3.2 peer range (>=6.0 <6.1) excludes TypeScript 7.x",
+      "fix": "Pin typescript to ^6.x until Angular supports TypeScript 7.1 modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/angular/angular/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "ts-node": {
-      "reason": "Wraps TypeScript Compiler API for runtime transpilation",
+      "reason": "Wraps the legacy TypeScript Compiler API for runtime transpilation (absent in 7.0; TypeScript 7.1 restores modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs)",
       "fix": "Use tsx or swc-node as replacements, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/TypeStrong/ts-node/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "ts-morph": {
-      "reason": "Built entirely on the TypeScript Compiler API",
-      "fix": "Wait for ts-morph TypeScript 7.1 support or pin typescript to ^6.x",
+      "reason": "Built entirely on the legacy TypeScript Compiler API, which TypeScript 7.0 lacked and TypeScript 7.1 replaces with modular entry points (typescript/sync, typescript/async, typescript/fs, typescript/ast). ts-morph v28.0.0 targets TypeScript 6.0.",
+      "fix": "Wait for ts-morph to adopt TypeScript 7.1's modular APIs, use @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/dsherret/ts-morph/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@mdx-js/mdx": {
-      "reason": "MDX type-checking embeds the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "MDX type-checking embeds the legacy TypeScript Compiler API, which TypeScript 7.0 lacked and TypeScript 7.1 replaces with modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and content mappers",
+      "fix": "Pin typescript to ^6.x or adopt a TypeScript 7.1 content mapper when available",
       "ts7Status": "none",
       "source": "https://github.com/mdx-js/mdx/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "typescript-eslint": {
-      "reason": "typescript-eslint reads types via the TypeScript Compiler API, which TypeScript 7.0 does not export until 7.1. v8.65.0 (2026-07-20) added a warning when TS 7 is detected, but its typescript peer range is still >=4.8.4 <6.1.0 (8.70.1 included)",
-      "fix": "Run typescript-eslint against @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
+      "reason": "typescript-eslint reads types via the TypeScript Compiler API, which TypeScript 7.0 lacked; TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast). v8.65.0 added a TS 7 warning and v8.73.0 added projectService.EXPERIMENTAL_backend for TS 7.1 IPC, but v8.74.0 still declares peer range >=4.8.4 <6.1.0.",
+      "fix": "Run typescript-eslint against @typescript/typescript6 side-by-side, or pin typescript to ^6.x until full TS 7.1+ support ships",
       "ts7Status": "none",
       "source": "https://github.com/typescript-eslint/typescript-eslint/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@typescript-eslint/typescript-estree": {
-      "reason": "Parses and type-resolves via the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
+      "reason": "Parses and type-resolves via the TypeScript Compiler API (lacked in 7.0; restored as modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1). v8.73.0 added projectService.EXPERIMENTAL_backend for TS 7.1 IPC, while v8.74.0 still peers >=4.8.4 <6.1.0.",
       "fix": "Install @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/typescript-eslint/typescript-eslint/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "vue-tsc": {
-      "reason": "Wraps the TypeScript Compiler API (via Volar) to type-check Vue SFC templates",
-      "fix": "Pin typescript to ^6.x, or install @typescript/typescript6 and run tsc6",
+      "reason": "Wraps the legacy TypeScript Compiler API (via Volar) to type-check Vue SFC templates; TypeScript 7.0 lacked a Compiler API, while TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and introduces native contentMappers.",
+      "fix": "Migrate to `@vue/content-mapper` with `contentMappers` in tsconfig.json on TypeScript 7.1+ (`tsc --noEmit --runExternalCode`), or pin typescript to ^6.x / use @typescript/typescript6 with tsc6",
       "ts7Status": "none",
       "source": "https://github.com/vuejs/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "svelte-check": {
-      "reason": "Uses the TypeScript Compiler API (via svelte-language-server) to type-check Svelte templates",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Uses the legacy TypeScript Compiler API (via svelte-language-server) to type-check Svelte templates; v4.7.9 peer range excludes TypeScript 7.x",
+      "fix": "Pin typescript to ^6.x until svelte-check adopts TypeScript 7.1 content mappers or modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/sveltejs/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@astrojs/check": {
-      "reason": "Astro's type-check CLI drives the TypeScript Compiler API (via @astrojs/language-server)",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Astro's type-check CLI drives the legacy TypeScript Compiler API (via @astrojs/language-server); v0.9.12 peer range excludes TypeScript 7.x",
+      "fix": "Pin typescript to ^6.x until @astrojs/check adopts TypeScript 7.1 content mappers or modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/withastro/language-tools/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@typescript-eslint/parser": {
-      "reason": "Parses and type-resolves via the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
+      "reason": "Parses and type-resolves via the TypeScript Compiler API (lacked in 7.0; restored as modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1). v8.74.0 still peers >=4.8.4 <6.1.0.",
       "fix": "Run against @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/typescript-eslint/typescript-eslint/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "ts-loader": {
-      "reason": "webpack loader that calls the TypeScript Compiler API (createProgram / transpileModule) to compile and type-check",
+      "reason": "webpack loader that calls the legacy TypeScript Compiler API (createProgram / transpileModule) to compile and type-check",
       "fix": "Switch to esbuild-loader or swc-loader, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/TypeStrong/ts-loader/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "fork-ts-checker-webpack-plugin": {
-      "reason": "Runs a full TypeScript type-check via the Compiler API in a worker process",
-      "fix": "Pin typescript to ^6.x until the plugin targets the TypeScript 7.1 API",
+      "reason": "Runs a full TypeScript type-check via the legacy Compiler API in a worker process (absent in 7.0; modular APIs restored in 7.1)",
+      "fix": "Pin typescript to ^6.x until the plugin targets TypeScript 7.1's modular APIs (typescript/sync, typescript/async)",
       "ts7Status": "none",
       "source": "https://github.com/TypeStrong/fork-ts-checker-webpack-plugin/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "rollup-plugin-typescript2": {
-      "reason": "Rollup plugin built on the TypeScript Compiler API (language service) for compile + type-check",
+      "reason": "Rollup plugin built on the legacy TypeScript Compiler API (language service) for compile + type-check",
       "fix": "Use @rollup/plugin-typescript in transpile-only mode with esbuild/swc, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/ezolenko/rollup-plugin-typescript2/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@rollup/plugin-typescript": {
-      "reason": "Invokes the TypeScript Compiler API to emit and type-check during Rollup builds",
+      "reason": "Invokes the legacy TypeScript Compiler API to emit and type-check during Rollup builds",
       "fix": "Switch emit to esbuild/swc and type-check separately, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/rollup/plugins/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "ts-jest": {
-      "reason": "Compiles and type-checks test files through the TypeScript Compiler API",
+      "reason": "Compiles and type-checks test files through the legacy TypeScript Compiler API; v29.4.15 peer range (>=4.3 <7) excludes TypeScript 7.x",
       "fix": "Use @swc/jest or babel-jest for transform, or pin typescript to ^6.x",
       "ts7Status": "none",
       "source": "https://github.com/kulshekhar/ts-jest/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "@microsoft/api-extractor": {
-      "reason": "Analyzes .d.ts rollups via the TypeScript Compiler API",
-      "fix": "Pin typescript to ^6.x until api-extractor supports the TypeScript 7.1 API",
+      "reason": "Analyzes .d.ts rollups via the legacy TypeScript Compiler API (absent in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1)",
+      "fix": "Pin typescript to ^6.x until api-extractor supports TypeScript 7.1's modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/microsoft/rushstack/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "typedoc": {
-      "reason": "Reads program symbols and types via the TypeScript Compiler API to generate docs",
-      "fix": "Pin typescript to ^6.x until TypeDoc supports the TypeScript 7.1 API",
+      "reason": "Reads program symbols and types via the legacy TypeScript Compiler API; v0.28.20 peer range still excludes TypeScript 7.x",
+      "fix": "Pin typescript to ^6.x until TypeDoc supports TypeScript 7.1's modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/TypeStrong/typedoc/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "dts-bundle-generator": {
-      "reason": "Builds bundled type declarations via the TypeScript Compiler API",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Builds bundled type declarations via the legacy TypeScript Compiler API",
+      "fix": "Pin typescript to ^6.x until it targets TypeScript 7.1's modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/timocov/dts-bundle-generator/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "tsd": {
-      "reason": "Runs type assertions by driving the TypeScript Compiler API",
-      "fix": "Pin typescript to ^6.x",
+      "reason": "Runs type assertions by driving the legacy TypeScript Compiler API",
+      "fix": "Pin typescript to ^6.x until tsd adopts TypeScript 7.1's modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/tsdjs/tsd/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     },
     "tsup": {
-      "reason": "Generates .d.ts through the TypeScript Compiler API; its declaration step crashes on 7.0 with \"Cannot read properties of undefined (reading useCaseSensitiveFileNames)\"",
-      "fix": "Build with `--dts false` and emit declarations via tsc, or pin typescript to ^6.x until tsup supports the native compiler",
+      "reason": "Generates .d.ts through the legacy TypeScript Compiler API (lacked in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1); its declaration step crashes on 7.0 with \"Cannot read properties of undefined (reading useCaseSensitiveFileNames)\".",
+      "fix": "Build with `--dts false` and emit declarations via tsc, use @typescript/typescript6 side-by-side, or pin typescript to ^6.x until tsup adopts TypeScript 7.1's modular APIs",
       "ts7Status": "none",
       "source": "https://github.com/egoist/tsup/releases",
-      "checkedAt": "2026-09-27"
+      "checkedAt": "2026-12-05"
     }
   }
 }

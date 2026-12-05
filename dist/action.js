@@ -2225,182 +2225,182 @@ var require_semver2 = __commonJS({
 var require_db = __commonJS({
   "src/db.json"(exports2, module2) {
     module2.exports = {
-      generatedAt: "2026-09-27",
+      generatedAt: "2026-12-05",
       packages: {
         "@vue/language-tools": {
-          reason: "Uses TypeScript Compiler API programmatic layer, absent in TypeScript 7.0 until 7.1",
-          fix: "Pin typescript to ^6.x, or install @typescript/typescript6 and configure alias",
+          reason: "TypeScript 7.0 lacked a programmatic Compiler API; TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and content mappers, while @vue/language-tools still wraps the legacy Compiler API.",
+          fix: "Adopt @vue/content-mapper with tsconfig `contentMappers` on TypeScript 7.1+ (`tsc --noEmit --runExternalCode`), use @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/vuejs/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         volar: {
-          reason: "Same as @vue/language-tools (predecessor package)",
-          fix: "Pin typescript to ^6.x",
+          reason: "Same as @vue/language-tools (predecessor package built on the legacy TypeScript Compiler API)",
+          fix: "Migrate to @vue/content-mapper on TypeScript 7.1+, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://www.npmjs.com/package/volar",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@volar/typescript": {
-          reason: "Uses TypeScript Compiler API",
-          fix: "Pin typescript to ^6.x",
+          reason: "Uses the legacy TypeScript Compiler API (absent in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs and contentMappers in 7.1), with peer range <7",
+          fix: "Upgrade frameworks to TypeScript 7.1 content mappers where available, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/volarjs/volar.js/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@astrojs/language-server": {
-          reason: "Uses TypeScript Compiler API for Astro template type-checking",
-          fix: "Pin typescript to ^6.x",
+          reason: "Uses the legacy TypeScript Compiler API for Astro template type-checking (lacked in 7.0; TS 7.1 restores modular APIs and content mappers)",
+          fix: "Pin typescript to ^6.x, or use @typescript/typescript6 side-by-side until Astro adopts TypeScript 7.1 content mappers",
           ts7Status: "none",
           source: "https://github.com/withastro/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "svelte-language-server": {
-          reason: "Uses TypeScript Compiler API for Svelte template type-checking",
-          fix: "Pin typescript to ^6.x",
+          reason: "Uses the legacy TypeScript Compiler API for Svelte template type-checking; v0.18.8 peer range excludes TypeScript 7.x",
+          fix: "Pin typescript to ^6.x until svelte-language-server adopts TypeScript 7.1 modular APIs or content mappers",
           ts7Status: "none",
           source: "https://github.com/sveltejs/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@angular/compiler-cli": {
-          reason: "Uses TypeScript Compiler API for Angular template type-checking",
-          fix: "Pin typescript to ^6.x",
+          reason: "Uses the legacy TypeScript Compiler API for Angular template type-checking; v22.3.2 peer range (>=6.0 <6.1) excludes TypeScript 7.x",
+          fix: "Pin typescript to ^6.x until Angular supports TypeScript 7.1 modular APIs",
           ts7Status: "none",
           source: "https://github.com/angular/angular/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "ts-node": {
-          reason: "Wraps TypeScript Compiler API for runtime transpilation",
+          reason: "Wraps the legacy TypeScript Compiler API for runtime transpilation (absent in 7.0; TypeScript 7.1 restores modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs)",
           fix: "Use tsx or swc-node as replacements, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/TypeStrong/ts-node/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "ts-morph": {
-          reason: "Built entirely on the TypeScript Compiler API",
-          fix: "Wait for ts-morph TypeScript 7.1 support or pin typescript to ^6.x",
+          reason: "Built entirely on the legacy TypeScript Compiler API, which TypeScript 7.0 lacked and TypeScript 7.1 replaces with modular entry points (typescript/sync, typescript/async, typescript/fs, typescript/ast). ts-morph v28.0.0 targets TypeScript 6.0.",
+          fix: "Wait for ts-morph to adopt TypeScript 7.1's modular APIs, use @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/dsherret/ts-morph/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@mdx-js/mdx": {
-          reason: "MDX type-checking embeds the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
-          fix: "Pin typescript to ^6.x",
+          reason: "MDX type-checking embeds the legacy TypeScript Compiler API, which TypeScript 7.0 lacked and TypeScript 7.1 replaces with modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and content mappers",
+          fix: "Pin typescript to ^6.x or adopt a TypeScript 7.1 content mapper when available",
           ts7Status: "none",
           source: "https://github.com/mdx-js/mdx/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "typescript-eslint": {
-          reason: "typescript-eslint reads types via the TypeScript Compiler API, which TypeScript 7.0 does not export until 7.1. v8.65.0 (2026-07-20) added a warning when TS 7 is detected, but its typescript peer range is still >=4.8.4 <6.1.0 (8.70.1 included)",
-          fix: "Run typescript-eslint against @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
+          reason: "typescript-eslint reads types via the TypeScript Compiler API, which TypeScript 7.0 lacked; TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast). v8.65.0 added a TS 7 warning and v8.73.0 added projectService.EXPERIMENTAL_backend for TS 7.1 IPC, but v8.74.0 still declares peer range >=4.8.4 <6.1.0.",
+          fix: "Run typescript-eslint against @typescript/typescript6 side-by-side, or pin typescript to ^6.x until full TS 7.1+ support ships",
           ts7Status: "none",
           source: "https://github.com/typescript-eslint/typescript-eslint/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@typescript-eslint/typescript-estree": {
-          reason: "Parses and type-resolves via the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
+          reason: "Parses and type-resolves via the TypeScript Compiler API (lacked in 7.0; restored as modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1). v8.73.0 added projectService.EXPERIMENTAL_backend for TS 7.1 IPC, while v8.74.0 still peers >=4.8.4 <6.1.0.",
           fix: "Install @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/typescript-eslint/typescript-eslint/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "vue-tsc": {
-          reason: "Wraps the TypeScript Compiler API (via Volar) to type-check Vue SFC templates",
-          fix: "Pin typescript to ^6.x, or install @typescript/typescript6 and run tsc6",
+          reason: "Wraps the legacy TypeScript Compiler API (via Volar) to type-check Vue SFC templates; TypeScript 7.0 lacked a Compiler API, while TypeScript 7.1 restores modular APIs (typescript/sync, typescript/async, typescript/fs, typescript/ast) and introduces native contentMappers.",
+          fix: "Migrate to `@vue/content-mapper` with `contentMappers` in tsconfig.json on TypeScript 7.1+ (`tsc --noEmit --runExternalCode`), or pin typescript to ^6.x / use @typescript/typescript6 with tsc6",
           ts7Status: "none",
           source: "https://github.com/vuejs/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "svelte-check": {
-          reason: "Uses the TypeScript Compiler API (via svelte-language-server) to type-check Svelte templates",
-          fix: "Pin typescript to ^6.x",
+          reason: "Uses the legacy TypeScript Compiler API (via svelte-language-server) to type-check Svelte templates; v4.7.9 peer range excludes TypeScript 7.x",
+          fix: "Pin typescript to ^6.x until svelte-check adopts TypeScript 7.1 content mappers or modular APIs",
           ts7Status: "none",
           source: "https://github.com/sveltejs/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@astrojs/check": {
-          reason: "Astro's type-check CLI drives the TypeScript Compiler API (via @astrojs/language-server)",
-          fix: "Pin typescript to ^6.x",
+          reason: "Astro's type-check CLI drives the legacy TypeScript Compiler API (via @astrojs/language-server); v0.9.12 peer range excludes TypeScript 7.x",
+          fix: "Pin typescript to ^6.x until @astrojs/check adopts TypeScript 7.1 content mappers or modular APIs",
           ts7Status: "none",
           source: "https://github.com/withastro/language-tools/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@typescript-eslint/parser": {
-          reason: "Parses and type-resolves via the TypeScript Compiler API, absent in TypeScript 7.0 until 7.1",
+          reason: "Parses and type-resolves via the TypeScript Compiler API (lacked in 7.0; restored as modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1). v8.74.0 still peers >=4.8.4 <6.1.0.",
           fix: "Run against @typescript/typescript6 side-by-side, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/typescript-eslint/typescript-eslint/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "ts-loader": {
-          reason: "webpack loader that calls the TypeScript Compiler API (createProgram / transpileModule) to compile and type-check",
+          reason: "webpack loader that calls the legacy TypeScript Compiler API (createProgram / transpileModule) to compile and type-check",
           fix: "Switch to esbuild-loader or swc-loader, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/TypeStrong/ts-loader/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "fork-ts-checker-webpack-plugin": {
-          reason: "Runs a full TypeScript type-check via the Compiler API in a worker process",
-          fix: "Pin typescript to ^6.x until the plugin targets the TypeScript 7.1 API",
+          reason: "Runs a full TypeScript type-check via the legacy Compiler API in a worker process (absent in 7.0; modular APIs restored in 7.1)",
+          fix: "Pin typescript to ^6.x until the plugin targets TypeScript 7.1's modular APIs (typescript/sync, typescript/async)",
           ts7Status: "none",
           source: "https://github.com/TypeStrong/fork-ts-checker-webpack-plugin/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "rollup-plugin-typescript2": {
-          reason: "Rollup plugin built on the TypeScript Compiler API (language service) for compile + type-check",
+          reason: "Rollup plugin built on the legacy TypeScript Compiler API (language service) for compile + type-check",
           fix: "Use @rollup/plugin-typescript in transpile-only mode with esbuild/swc, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/ezolenko/rollup-plugin-typescript2/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@rollup/plugin-typescript": {
-          reason: "Invokes the TypeScript Compiler API to emit and type-check during Rollup builds",
+          reason: "Invokes the legacy TypeScript Compiler API to emit and type-check during Rollup builds",
           fix: "Switch emit to esbuild/swc and type-check separately, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/rollup/plugins/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "ts-jest": {
-          reason: "Compiles and type-checks test files through the TypeScript Compiler API",
+          reason: "Compiles and type-checks test files through the legacy TypeScript Compiler API; v29.4.15 peer range (>=4.3 <7) excludes TypeScript 7.x",
           fix: "Use @swc/jest or babel-jest for transform, or pin typescript to ^6.x",
           ts7Status: "none",
           source: "https://github.com/kulshekhar/ts-jest/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "@microsoft/api-extractor": {
-          reason: "Analyzes .d.ts rollups via the TypeScript Compiler API",
-          fix: "Pin typescript to ^6.x until api-extractor supports the TypeScript 7.1 API",
+          reason: "Analyzes .d.ts rollups via the legacy TypeScript Compiler API (absent in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1)",
+          fix: "Pin typescript to ^6.x until api-extractor supports TypeScript 7.1's modular APIs",
           ts7Status: "none",
           source: "https://github.com/microsoft/rushstack/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         typedoc: {
-          reason: "Reads program symbols and types via the TypeScript Compiler API to generate docs",
-          fix: "Pin typescript to ^6.x until TypeDoc supports the TypeScript 7.1 API",
+          reason: "Reads program symbols and types via the legacy TypeScript Compiler API; v0.28.20 peer range still excludes TypeScript 7.x",
+          fix: "Pin typescript to ^6.x until TypeDoc supports TypeScript 7.1's modular APIs",
           ts7Status: "none",
           source: "https://github.com/TypeStrong/typedoc/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         "dts-bundle-generator": {
-          reason: "Builds bundled type declarations via the TypeScript Compiler API",
-          fix: "Pin typescript to ^6.x",
+          reason: "Builds bundled type declarations via the legacy TypeScript Compiler API",
+          fix: "Pin typescript to ^6.x until it targets TypeScript 7.1's modular APIs",
           ts7Status: "none",
           source: "https://github.com/timocov/dts-bundle-generator/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         tsd: {
-          reason: "Runs type assertions by driving the TypeScript Compiler API",
-          fix: "Pin typescript to ^6.x",
+          reason: "Runs type assertions by driving the legacy TypeScript Compiler API",
+          fix: "Pin typescript to ^6.x until tsd adopts TypeScript 7.1's modular APIs",
           ts7Status: "none",
           source: "https://github.com/tsdjs/tsd/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         },
         tsup: {
-          reason: 'Generates .d.ts through the TypeScript Compiler API; its declaration step crashes on 7.0 with "Cannot read properties of undefined (reading useCaseSensitiveFileNames)"',
-          fix: "Build with `--dts false` and emit declarations via tsc, or pin typescript to ^6.x until tsup supports the native compiler",
+          reason: 'Generates .d.ts through the legacy TypeScript Compiler API (lacked in 7.0; replaced by modular typescript/sync, typescript/async, typescript/fs, typescript/ast APIs in 7.1); its declaration step crashes on 7.0 with "Cannot read properties of undefined (reading useCaseSensitiveFileNames)".',
+          fix: "Build with `--dts false` and emit declarations via tsc, use @typescript/typescript6 side-by-side, or pin typescript to ^6.x until tsup adopts TypeScript 7.1's modular APIs",
           ts7Status: "none",
           source: "https://github.com/egoist/tsup/releases",
-          checkedAt: "2026-09-27"
+          checkedAt: "2026-12-05"
         }
       }
     };
@@ -2415,6 +2415,7 @@ var require_tsconfig = __commonJS({
     var path2 = require("node:path");
     var semver = require_semver2();
     var HELP_URI = "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/";
+    var TS71_HELP = "https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/";
     var DECORATORS_URI = "https://github.com/microsoft/typescript-go/discussions/741";
     var sinceFiveFive = (v) => v && String(v).toLowerCase() !== "remove" ? "5.5" : "7.0";
     var REMOVED_OPTIONS = [
@@ -2755,11 +2756,12 @@ var require_tsconfig = __commonJS({
       const unresolvedExtends = [];
       let leafRaw = "";
       function load(p, depth) {
-        if (depth > 8 || seen.has(p)) return { options: {}, references: [] };
+        if (depth > 8 || seen.has(p)) return { options: {}, references: [], contentMappers: null };
         seen.add(p);
         let text;
         try {
           text = fs2.readFileSync(p, "utf8");
+          if (text.charCodeAt(0) === 65279) text = text.slice(1);
         } catch (e) {
           throw Object.assign(new Error(`Could not read ${p}: ${e.message}`), { code: "EREADTSCONFIG" });
         }
@@ -2770,7 +2772,7 @@ var require_tsconfig = __commonJS({
         } catch (e) {
           throw Object.assign(new Error(`Invalid JSON in ${p}: ${e.message}`), { code: "EBADTSCONFIG" });
         }
-        let base = { options: {}, references: [] };
+        let base = { options: {}, references: [], contentMappers: null };
         const ext = json.extends;
         const extList = Array.isArray(ext) ? ext : ext != null ? [ext] : [];
         for (const e of extList) {
@@ -2779,7 +2781,11 @@ var require_tsconfig = __commonJS({
             if (!/\.json$/i.test(resolved)) resolved += ".json";
             if (fs2.existsSync(resolved)) {
               const parent = load(resolved, depth + 1);
-              base = { options: Object.assign({}, base.options, parent.options), references: parent.references };
+              base = {
+                options: Object.assign({}, base.options, parent.options),
+                references: parent.references,
+                contentMappers: parent.contentMappers !== null ? parent.contentMappers : base.contentMappers
+              };
             } else {
               unresolvedExtends.push(e);
             }
@@ -2789,25 +2795,36 @@ var require_tsconfig = __commonJS({
         }
         const options = Object.assign({}, base.options, json.compilerOptions || {});
         const references = Array.isArray(json.references) ? json.references : base.references;
-        return { options, references };
+        const contentMappers = Array.isArray(json.contentMappers) ? json.contentMappers : base.contentMappers;
+        return { options, references, contentMappers };
       }
       try {
-        const { options, references } = load(tsconfigPath, 0);
-        return { path: tsconfigPath, raw: leafRaw, options, references, unresolvedExtends, parseError: null };
+        const { options, references, contentMappers } = load(tsconfigPath, 0);
+        return {
+          path: tsconfigPath,
+          raw: leafRaw,
+          options,
+          references,
+          contentMappers: contentMappers || [],
+          unresolvedExtends,
+          parseError: null
+        };
       } catch (e) {
         return {
           path: tsconfigPath,
           raw: leafRaw,
           options: {},
           references: [],
+          contentMappers: [],
           unresolvedExtends,
           parseError: e.message
         };
       }
     }
     function evaluateTsconfig(parsed, ctx = {}) {
-      const ts7 = !!ctx.ts7;
       const tsVersion = ctx.tsVersion ? semver.coerce(ctx.tsVersion) : null;
+      const ts71 = ctx.ts71 != null ? Boolean(ctx.ts71) : !!tsVersion && (tsVersion.major > 7 || tsVersion.major === 7 && tsVersion.minor >= 1);
+      const ts7 = ctx.ts7 != null ? !!ctx.ts7 : !!tsVersion && tsVersion.major >= 7 || ts71;
       const rejectedBy = (since) => ts7 || !!tsVersion && semver.gte(tsVersion, `${since}.0`);
       const options = parsed.options || {};
       const optionsSet = new Set(Object.keys(options));
@@ -2851,6 +2868,61 @@ var require_tsconfig = __commonJS({
           column: loc.column,
           helpUri: HELP_URI
         });
+      }
+      const targetEs2026 = typeof options.target === "string" && options.target.trim().toLowerCase() === "es2026";
+      const libEs2026 = Array.isArray(options.lib) ? options.lib.find((l) => typeof l === "string" && /^es2026(\.|$)/i.test(l.trim())) : null;
+      if (!ts71 && (targetEs2026 || libEs2026)) {
+        const key = targetEs2026 ? "target" : "lib";
+        const loc = locateKey(raw, key);
+        findings.push({
+          category: "tsconfig",
+          id: "es2026",
+          option: key,
+          value: targetEs2026 ? options.target : libEs2026,
+          title: `${key} "es2026" requires TypeScript 7.1+`,
+          reason: 'TypeScript 7.1 added stable `"es2026"` target and lib support. TypeScript 7.0.x and earlier reject `"es2026"` with TS6046.',
+          fix: 'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`), or use `"es2025"` / `"esnext"` until you move past 7.0.x.',
+          severity: ts7 || tsVersion ? "conflict" : "warning",
+          warningNote: "",
+          file: rel,
+          line: loc.line,
+          column: loc.column,
+          helpUri: TS71_HELP
+        });
+      }
+      if (Array.isArray(parsed.contentMappers) && parsed.contentMappers.length > 0) {
+        const loc = locateKey(raw, "contentMappers");
+        if (ts71) {
+          advisories.push({
+            category: "risk",
+            id: "content-mappers-run-external-code",
+            option: "contentMappers",
+            title: "contentMappers requires --runExternalCode on the tsc CLI",
+            reason: "TypeScript 7.1 CLI `tsc` rejects or ignores `contentMappers` unless invoked with `--runExternalCode` (`tsc --noEmit --runExternalCode`), because content mappers execute external code (TS18068). Editors use workspace trust instead.",
+            fix: "Invoke `tsc --noEmit --runExternalCode` in package scripts and CI when using `contentMappers`.",
+            severity: "advisory",
+            file: rel,
+            line: loc.line,
+            column: loc.column,
+            helpUri: TS71_HELP
+          });
+        } else {
+          findings.push({
+            category: "tsconfig",
+            id: "content-mappers",
+            option: "contentMappers",
+            value: parsed.contentMappers,
+            title: "contentMappers requires TypeScript 7.1+",
+            reason: ts7 ? "`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript 7.0 ignores top-level `contentMappers` and rejects `--runExternalCode`." : "`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript <7.0 ignores top-level `contentMappers`.",
+            fix: "Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.",
+            severity: ts7 ? "conflict" : "warning",
+            warningNote: "",
+            file: rel,
+            line: loc.line,
+            column: loc.column,
+            helpUri: TS71_HELP
+          });
+        }
       }
       const deps = ctx.deps || {};
       for (const rule of ADVISORY_RULES) {
@@ -2927,6 +2999,7 @@ var require_tsconfig = __commonJS({
       evaluateTsconfig,
       analyzeTsconfigDir,
       HELP_URI,
+      TS71_HELP,
       DECORATORS_URI
     };
   }
@@ -2951,7 +3024,7 @@ var require_core = __commonJS({
     var SHIM_PACKAGE = "@typescript/typescript6";
     var SHIM_HELP_URI = "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/";
     var STALE_DB_DAYS = 60;
-    var DEFAULT_TS_TARGET = "7.0.2";
+    var DEFAULT_TS_TARGET = "7.1.1-rc";
     var UNBOUNDED_PROBE = "9999.9999.9999";
     var PEER_SCAN_MAX_DEPTH = 6;
     var DEP_FIELDS = [
@@ -3010,6 +3083,12 @@ var require_core = __commonJS({
     }
     function isTs7Version(v) {
       return semver.satisfies(v, ">=7.0.0", { includePrerelease: true }) || semver.major(v) >= 7;
+    }
+    function isTs71Version(v) {
+      if (!v) return false;
+      const p = semver.parse(v, { includePrerelease: true }) || semver.coerce(v, { includePrerelease: true });
+      if (!p) return false;
+      return semver.satisfies(p.version, ">=7.1.0", { includePrerelease: true }) || p.major > 7 || p.major === 7 && p.minor >= 1;
     }
     function readInstalledTypescript(key, dirs) {
       for (const dir of dirs || []) {
@@ -3167,13 +3246,19 @@ var require_core = __commonJS({
         return false;
       }
     }
-    function scanInstalledPeers(nodeModulesDirs, targetVersion, opts = {}) {
+    function validateTargetTs(targetVersion) {
       const target = String(targetVersion == null ? DEFAULT_TS_TARGET : targetVersion).trim();
       if (!semver.valid(target)) {
-        const err = new Error(`invalid target TypeScript version "${target}" \u2014 must be an exact semver version like 7.0.2`);
+        const err = new Error(
+          `invalid target TypeScript version "${target}" \u2014 must be an exact semver version like ${DEFAULT_TS_TARGET}`
+        );
         err.code = "EBADTARGET";
         throw err;
       }
+      return target;
+    }
+    function scanInstalledPeers(nodeModulesDirs, targetVersion, opts = {}) {
+      const target = validateTargetTs(targetVersion);
       const maxDepth = opts.maxDepth == null ? PEER_SCAN_MAX_DEPTH : opts.maxDepth;
       const seen = opts.seen || /* @__PURE__ */ new Set();
       const byKey = /* @__PURE__ */ new Set();
@@ -3399,7 +3484,9 @@ var require_core = __commonJS({
         }
       }
       const tsEffectiveTs7 = tsEffective.version != null && isTs7Version(tsEffective.version);
+      const tsEffectiveTs71 = tsEffective.version != null && isTs71Version(tsEffective.version);
       const ts7 = tsEffectiveTs7 || !!ts7Alias;
+      const ts71 = tsEffectiveTs71 || !!ts7Alias && isTs71Version(ts7Alias.resolved);
       const assumedTs7 = !ts7 && !!tsUndetermined && opts.strictUndetermined === true;
       const conflicts = [];
       const notices = [];
@@ -3497,6 +3584,7 @@ var require_core = __commonJS({
       }
       const result = {
         ts7,
+        ts71,
         typescript: {
           raw: tsInfo.raw,
           resolved: tsInfo.resolved,
@@ -3505,6 +3593,7 @@ var require_core = __commonJS({
           effectiveVersion: tsEffective.version,
           effectiveSource: tsEffective.source,
           effectiveTs7: tsEffectiveTs7,
+          effectiveTs71: tsEffectiveTs71,
           lockfile: tsLockfile,
           inherited: !!inheritedSpec,
           undetermined: tsUndetermined,
@@ -3532,7 +3621,7 @@ var require_core = __commonJS({
         peerFindings,
         peerScan,
         name: pkg.name,
-        tsconfig: { present: false, path: null, absPath: null, findings: [], parseError: null, unresolvedExtends: [] },
+        tsconfig: { present: false, path: null, absPath: null, target: null, findings: [], parseError: null, unresolvedExtends: [] },
         risks: []
       };
       return finalize(result);
@@ -3575,9 +3664,15 @@ var require_core = __commonJS({
       result.dir = dir;
       if (opts.tsconfig !== false) {
         const deps = mergeDeps(pkg);
+        const resolvedVersion = result.typescript.effectiveVersion || result.typescript.ts7Alias && result.typescript.ts7Alias.resolved || null;
+        const explicitTarget = opts.targetTs != null ? validateTargetTs(opts.targetTs) : null;
+        const tsVersionForConfig = explicitTarget || resolvedVersion;
+        const ts7ForConfig = explicitTarget ? isTs7Version(explicitTarget) : result.ts7 || result.typescript.assumedTs7;
+        const ts71ForConfig = tsVersionForConfig ? isTs71Version(tsVersionForConfig) : false;
         const ts = tsconfig.analyzeTsconfigDir(dir, {
-          ts7: result.ts7 || result.typescript.assumedTs7,
-          tsVersion: result.typescript.effectiveVersion,
+          ts7: ts7ForConfig,
+          ts71: ts71ForConfig,
+          tsVersion: tsVersionForConfig,
           deps,
           root: dir
         });
@@ -3585,6 +3680,7 @@ var require_core = __commonJS({
           present: ts.present,
           path: ts.path,
           absPath: ts.absPath,
+          target: explicitTarget,
           findings: ts.findings,
           parseError: ts.parseError,
           unresolvedExtends: ts.unresolvedExtends
@@ -3691,6 +3787,7 @@ var require_core = __commonJS({
       detectShim,
       detectTs7Alias,
       isTs7Version,
+      isTs71Version,
       readInstalledTypescript,
       readLockfileTypescript,
       classifyUnresolvableSpec,
@@ -3715,7 +3812,12 @@ var require_core = __commonJS({
 var require_report = __commonJS({
   "src/report.js"(exports2, module2) {
     "use strict";
+    var semver = require_semver2();
     var TITLE = "=== TypeScript 7.0 / tsgo Readiness ===";
+    function majorMinorLabel(version, fallback = "7.0") {
+      const p = version ? semver.coerce(version) : null;
+      return p ? `${p.major}.${p.minor}` : fallback;
+    }
     function statusOf(result) {
       if (result.hasActiveConflict) return "conflict";
       if (result.warningCount > 0) return "warning";
@@ -3778,7 +3880,7 @@ var require_report = __commonJS({
       } else if (tsRaw == null && ts.effectiveVersion == null) {
         lines.push(c.dim("  typescript: not a direct dependency"));
       } else if (ts.effectiveTs7) {
-        const label = exact ? `TypeScript ${ts.effectiveVersion} detected` : "TypeScript 7.0 detected";
+        const label = exact ? `TypeScript ${ts.effectiveVersion} detected` : `TypeScript ${majorMinorLabel(ts.effectiveVersion)} detected`;
         lines.push("  " + c.red(`typescript ${tsRaw == null ? "(not declared)" : tsRaw} \u2192 ${label}`) + srcNote);
       } else {
         const label = exact && ts.effectiveVersion ? `TypeScript ${ts.effectiveVersion} (pre-7.0)` : "TypeScript 6.x (pre-7.0)";
@@ -3787,7 +3889,7 @@ var require_report = __commonJS({
       if (ts.ts7Alias) {
         lines.push(
           "  " + c.red(
-            `TypeScript 7.0 detected via "${ts.ts7Alias.key}": ${ts.ts7Alias.raw}` + (ts.ts7Alias.source === "node_modules" ? ` (installed ${ts.ts7Alias.resolved})` : "")
+            `TypeScript ${majorMinorLabel(ts.ts7Alias.resolved)} detected via "${ts.ts7Alias.key}": ${ts.ts7Alias.raw}` + (ts.ts7Alias.source === "node_modules" ? ` (installed ${ts.ts7Alias.resolved})` : "")
           )
         );
       }
@@ -3870,13 +3972,15 @@ var require_report = __commonJS({
       }
       if (tsFindings.length > 0) {
         lines.push("");
-        lines.push(c.bold("  [tsconfig.json]"));
+        const tsTargetNote = result.tsconfig && result.tsconfig.target ? c.dim(`  (target: typescript ${result.tsconfig.target})`) : "";
+        lines.push(c.bold("  [tsconfig.json]") + tsTargetNote);
         for (const f of tsFindings) {
           const loc = c.dim(` (${f.file}:${f.line})`);
           if (f.severity === "conflict") {
             lines.push("  " + c.red(`CONFLICT: ${f.option} \u2014 ${f.title}`) + loc);
           } else {
-            lines.push("  " + c.yellow(`WARNING: ${f.option} \u2014 ${f.title} (breaks on upgrade to ^7)`) + loc);
+            const note = f.warningNote !== void 0 ? f.warningNote : " (breaks on upgrade to ^7)";
+            lines.push("  " + c.yellow(`WARNING: ${f.option} \u2014 ${f.title}${note}`) + loc);
           }
           lines.push("    " + c.dim(`Reason: ${f.reason}`));
           lines.push("    " + c.yellow(`Fix: ${f.fix}`));
@@ -3901,7 +4005,7 @@ var require_report = __commonJS({
       const summary = `  ${parts.join(" \xB7 ")}`;
       const peerWarnings = peers.filter((p) => p.severity === "warning").length;
       if (result.hasActiveConflict) {
-        lines.push(c.red(summary + " \u2014 type-checking/builds will break under TypeScript 7.0."));
+        lines.push(c.red(summary + " \u2014 type-checking/builds will break under TypeScript 7."));
       } else if (peerWarnings > 0 && result.warningCount === peerWarnings) {
         lines.push(c.yellow(summary + " \u2014 these will not resolve against TypeScript 7."));
       } else if (result.warningCount > 0 && result.shim && result.shim.present) {
@@ -3993,7 +4097,8 @@ var require_report = __commonJS({
             }
           }
           for (const f of tsFindings.filter((x) => x.severity === "warning")) {
-            lines.push("      " + c.yellow(`WARNING: ${f.option} \u2014 ${f.title} (breaks on upgrade).`));
+            const note = f.warningNote !== void 0 ? f.warningNote : " (breaks on upgrade).";
+            lines.push("      " + c.yellow(`WARNING: ${f.option} \u2014 ${f.title}${note}`));
           }
           for (const p of r.peerFindings || []) {
             lines.push("      " + c.yellow(peerText2(p)));
@@ -4204,7 +4309,7 @@ var require_sarif = __commonJS({
           ensureRule({
             id: ruleId,
             name: `TS7Dep_${sanitize(conf.pkg)}`,
-            shortDescription: { text: `${conf.pkg} is incompatible with TypeScript 7.0` },
+            shortDescription: { text: `${conf.pkg} is incompatible with TypeScript 7` },
             fullDescription: { text: conf.reason },
             helpUri: DEP_HELP,
             help: { text: `Fix: ${conf.fix}` },
@@ -4463,7 +4568,7 @@ function main() {
   const strictUndetermined = getBoolInput("strict-undetermined", false);
   const peers = getBoolInput("peers", true);
   if (targetTs != null && !require_semver2().valid(String(targetTs).trim())) {
-    emit("error", `ts7-compat-guard: target-ts must be an exact semver version like 7.0.2, got "${targetTs}"`);
+    emit("error", `ts7-compat-guard: target-ts must be an exact semver version like 7.1.1-rc, got "${targetTs}"`);
     process.exitCode = 1;
     return;
   }
@@ -4539,7 +4644,7 @@ function main() {
 Scanned **${agg.summary.packagesScanned}** package(s): **${agg.summary.activeConflictPackages}** with active conflicts, **${agg.summary.packagesWithConflicts - agg.summary.activeConflictPackages}** with warnings, **${agg.summary.totalPeerFindings || 0}** installed-tree peer finding(s), **${agg.summary.totalNotices || 0}** notice(s), **${agg.summary.totalAdvisories}** advisory(ies)${agg.summary.shimDetected ? " \u2014 TS6 API shim detected" : ""}.`
     );
     if (effectiveMode === "fail" && agg.summary.activeConflictPackages > 0) {
-      emit("error", `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7.0 conflicts.`);
+      emit("error", `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7 conflicts.`);
       process.exitCode = 1;
     } else {
       process.exitCode = 0;
@@ -4584,10 +4689,10 @@ Scanned **${agg.summary.packagesScanned}** package(s): **${agg.summary.activeCon
   appendSummary(
     `### ts7-compat-guard
 
-\`typescript\` ${result.typescript.raw || "n/a"} \u2192 ${result.ts7 ? "TypeScript 7.0 detected" : result.typescript.undetermined ? "undetermined" : "TypeScript 6.x"} \xB7 **${result.activeConflictCount}** conflict(s), **${result.warningCount}** warning(s), **${result.peerFindingCount || 0}** installed-tree peer finding(s), **${result.advisoryCount}** advisory(ies) (status: ${json.status}).`
+\`typescript\` ${result.typescript.raw || "n/a"} \u2192 ${result.ts7 ? result.ts71 ? "TypeScript 7.1+ detected" : "TypeScript 7.0 detected" : result.typescript.undetermined ? "undetermined" : "TypeScript 6.x"} \xB7 **${result.activeConflictCount}** conflict(s), **${result.warningCount}** warning(s), **${result.peerFindingCount || 0}** installed-tree peer finding(s), **${result.advisoryCount}** advisory(ies) (status: ${json.status}).`
   );
   if (effectiveMode === "fail" && result.hasActiveConflict) {
-    emit("error", `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7.0 conflict(s) detected.`);
+    emit("error", `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7 conflict(s) detected.`);
     process.exitCode = 1;
   } else {
     process.exitCode = 0;
@@ -4620,7 +4725,7 @@ function writeSarif(results, root, version, file) {
   }
 }
 function safeVersion() {
-  if (true) return "3.4.1";
+  if (true) return "3.5.0";
   try {
     const fs2 = require("node:fs");
     const path2 = require("node:path");

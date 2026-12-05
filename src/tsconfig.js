@@ -29,6 +29,7 @@ const path = require('node:path');
 const semver = require('semver');
 
 const HELP_URI = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/';
+const TS71_HELP = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/';
 const DECORATORS_URI = 'https://github.com/microsoft/typescript-go/discussions/741';
 
 // -------------------------------------------------------------------------
@@ -438,7 +439,7 @@ function findTsconfig(dir) {
  * resolution, keeping this deterministic and dependency-free). Child options
  * win over parent options.
  *
- * @returns {{ path, raw, options, references, unresolvedExtends: string[], parseError: string|null }}
+ * @returns {{ path, raw, options, references, contentMappers, unresolvedExtends: string[], parseError: string|null }}
  */
 function readTsconfig(tsconfigPath) {
   const seen = new Set();
@@ -446,11 +447,12 @@ function readTsconfig(tsconfigPath) {
   let leafRaw = '';
 
   function load(p, depth) {
-    if (depth > 8 || seen.has(p)) return { options: {}, references: [] };
+    if (depth > 8 || seen.has(p)) return { options: {}, references: [], contentMappers: null };
     seen.add(p);
     let text;
     try {
       text = fs.readFileSync(p, 'utf8');
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     } catch (e) {
       throw Object.assign(new Error(`Could not read ${p}: ${e.message}`), { code: 'EREADTSCONFIG' });
     }
@@ -461,7 +463,7 @@ function readTsconfig(tsconfigPath) {
     } catch (e) {
       throw Object.assign(new Error(`Invalid JSON in ${p}: ${e.message}`), { code: 'EBADTSCONFIG' });
     }
-    let base = { options: {}, references: [] };
+    let base = { options: {}, references: [], contentMappers: null };
     const ext = json.extends;
     const extList = Array.isArray(ext) ? ext : ext != null ? [ext] : [];
     for (const e of extList) {
@@ -470,7 +472,12 @@ function readTsconfig(tsconfigPath) {
         if (!/\.json$/i.test(resolved)) resolved += '.json';
         if (fs.existsSync(resolved)) {
           const parent = load(resolved, depth + 1);
-          base = { options: Object.assign({}, base.options, parent.options), references: parent.references };
+          base = {
+            options: Object.assign({}, base.options, parent.options),
+            references: parent.references,
+            contentMappers:
+              parent.contentMappers !== null ? parent.contentMappers : base.contentMappers,
+          };
         } else {
           unresolvedExtends.push(e);
         }
@@ -480,18 +487,30 @@ function readTsconfig(tsconfigPath) {
     }
     const options = Object.assign({}, base.options, json.compilerOptions || {});
     const references = Array.isArray(json.references) ? json.references : base.references;
-    return { options, references };
+    const contentMappers = Array.isArray(json.contentMappers)
+      ? json.contentMappers
+      : base.contentMappers;
+    return { options, references, contentMappers };
   }
 
   try {
-    const { options, references } = load(tsconfigPath, 0);
-    return { path: tsconfigPath, raw: leafRaw, options, references, unresolvedExtends, parseError: null };
+    const { options, references, contentMappers } = load(tsconfigPath, 0);
+    return {
+      path: tsconfigPath,
+      raw: leafRaw,
+      options,
+      references,
+      contentMappers: contentMappers || [],
+      unresolvedExtends,
+      parseError: null,
+    };
   } catch (e) {
     return {
       path: tsconfigPath,
       raw: leafRaw,
       options: {},
       references: [],
+      contentMappers: [],
       unresolvedExtends,
       parseError: e.message,
     };
@@ -506,13 +525,17 @@ function readTsconfig(tsconfigPath) {
  * Evaluate parsed tsconfig data into findings.
  *
  * @param {object} parsed result of readTsconfig
- * @param {object} ctx { ts7: boolean, tsVersion: string|null, deps: object }
+ * @param {object} ctx { ts7: boolean, ts71?: boolean, tsVersion: string|null, deps: object }
  *   tsVersion = the TypeScript version analysed, deps = merged package.json deps
  * @returns {{ findings: Array, advisories: Array }}
  */
 function evaluateTsconfig(parsed, ctx = {}) {
-  const ts7 = !!ctx.ts7;
   const tsVersion = ctx.tsVersion ? semver.coerce(ctx.tsVersion) : null;
+  const ts71 =
+    ctx.ts71 != null
+      ? Boolean(ctx.ts71)
+      : !!tsVersion && (tsVersion.major > 7 || (tsVersion.major === 7 && tsVersion.minor >= 1));
+  const ts7 = ctx.ts7 != null ? !!ctx.ts7 : (!!tsVersion && tsVersion.major >= 7) || ts71;
   const rejectedBy = (since) => ts7 || (!!tsVersion && semver.gte(tsVersion, `${since}.0`));
   const options = parsed.options || {};
   const optionsSet = new Set(Object.keys(options));
@@ -563,6 +586,72 @@ function evaluateTsconfig(parsed, ctx = {}) {
       column: loc.column,
       helpUri: HELP_URI,
     });
+  }
+
+  // target/lib "es2026": introduced in TypeScript 7.1; rejected by 7.0.x and earlier.
+  const targetEs2026 =
+    typeof options.target === 'string' && options.target.trim().toLowerCase() === 'es2026';
+  const libEs2026 = Array.isArray(options.lib)
+    ? options.lib.find((l) => typeof l === 'string' && /^es2026(\.|$)/i.test(l.trim()))
+    : null;
+  if (!ts71 && (targetEs2026 || libEs2026)) {
+    const key = targetEs2026 ? 'target' : 'lib';
+    const loc = locateKey(raw, key);
+    findings.push({
+      category: 'tsconfig',
+      id: 'es2026',
+      option: key,
+      value: targetEs2026 ? options.target : libEs2026,
+      title: `${key} "es2026" requires TypeScript 7.1+`,
+      reason:
+        'TypeScript 7.1 added stable `"es2026"` target and lib support. TypeScript 7.0.x and earlier reject `"es2026"` with TS6046.',
+      fix: 'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`), or use `"es2025"` / `"esnext"` until you move past 7.0.x.',
+      severity: ts7 || tsVersion ? 'conflict' : 'warning',
+      warningNote: '',
+      file: rel,
+      line: loc.line,
+      column: loc.column,
+      helpUri: TS71_HELP,
+    });
+  }
+
+  // contentMappers: introduced in TypeScript 7.1 (requires --runExternalCode on CLI).
+  if (Array.isArray(parsed.contentMappers) && parsed.contentMappers.length > 0) {
+    const loc = locateKey(raw, 'contentMappers');
+    if (ts71) {
+      advisories.push({
+        category: 'risk',
+        id: 'content-mappers-run-external-code',
+        option: 'contentMappers',
+        title: 'contentMappers requires --runExternalCode on the tsc CLI',
+        reason:
+          'TypeScript 7.1 CLI `tsc` rejects or ignores `contentMappers` unless invoked with `--runExternalCode` (`tsc --noEmit --runExternalCode`), because content mappers execute external code (TS18068). Editors use workspace trust instead.',
+        fix: 'Invoke `tsc --noEmit --runExternalCode` in package scripts and CI when using `contentMappers`.',
+        severity: 'advisory',
+        file: rel,
+        line: loc.line,
+        column: loc.column,
+        helpUri: TS71_HELP,
+      });
+    } else {
+      findings.push({
+        category: 'tsconfig',
+        id: 'content-mappers',
+        option: 'contentMappers',
+        value: parsed.contentMappers,
+        title: 'contentMappers requires TypeScript 7.1+',
+        reason: ts7
+          ? '`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript 7.0 ignores top-level `contentMappers` and rejects `--runExternalCode`.'
+          : '`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript <7.0 ignores top-level `contentMappers`.',
+        fix: 'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.',
+        severity: ts7 ? 'conflict' : 'warning',
+        warningNote: '',
+        file: rel,
+        line: loc.line,
+        column: loc.column,
+        helpUri: TS71_HELP,
+      });
+    }
   }
 
   // Advisories.
@@ -652,5 +741,6 @@ module.exports = {
   evaluateTsconfig,
   analyzeTsconfigDir,
   HELP_URI,
+  TS71_HELP,
   DECORATORS_URI,
 };

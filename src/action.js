@@ -134,7 +134,7 @@ function main() {
   const peers = getBoolInput('peers', true);
 
   if (targetTs != null && !require('semver').valid(String(targetTs).trim())) {
-    emit('error', `ts7-compat-guard: target-ts must be an exact semver version like 7.0.2, got "${targetTs}"`);
+    emit('error', `ts7-compat-guard: target-ts must be an exact semver version like 7.1.1-rc, got "${targetTs}"`);
     process.exitCode = 1;
     return;
   }
@@ -225,7 +225,7 @@ function main() {
     );
 
     if (effectiveMode === 'fail' && agg.summary.activeConflictPackages > 0) {
-      emit('error', `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7.0 conflicts.`);
+      emit('error', `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7 conflicts.`);
       process.exitCode = 1;
     } else {
       process.exitCode = 0;
@@ -282,14 +282,14 @@ function main() {
 
   appendSummary(
     `### ts7-compat-guard\n\n\`typescript\` ${result.typescript.raw || 'n/a'} → ` +
-      `${result.ts7 ? 'TypeScript 7.0 detected' : result.typescript.undetermined ? 'undetermined' : 'TypeScript 6.x'} · ` +
+      `${result.ts7 ? (result.ts71 ? 'TypeScript 7.1+ detected' : 'TypeScript 7.0 detected') : result.typescript.undetermined ? 'undetermined' : 'TypeScript 6.x'} · ` +
       `**${result.activeConflictCount}** conflict(s), **${result.warningCount}** warning(s), ` +
       `**${result.peerFindingCount || 0}** installed-tree peer finding(s), ` +
       `**${result.advisoryCount}** advisory(ies) (status: ${json.status}).`
   );
 
   if (effectiveMode === 'fail' && result.hasActiveConflict) {
-    emit('error', `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7.0 conflict(s) detected.`);
+    emit('error', `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7 conflict(s) detected.`);
     process.exitCode = 1;
   } else {
     process.exitCode = 0;

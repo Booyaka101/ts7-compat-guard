@@ -4,6 +4,55 @@ All notable changes to `ts7-compat-guard` are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [3.5.0] - 2026-12-06
+
+TypeScript 7.1 RC (`7.1.1-rc`, released 2026-12-04) restores modular programmatic
+Compiler APIs (`typescript/sync`, `typescript/async`, `typescript/fs`,
+`typescript/ast`), introduces `contentMappers` (requiring `--runExternalCode`
+on the `tsc` CLI), and adds `--target es2026` / `--lib es2026`. This release
+updates target-version detection, tsconfig analysis, and the readiness ledger
+for 7.1 RC.
+
+### Added
+- **TypeScript 7.1+ target awareness (`isTs71Version`)**: `src/core.js` exports
+  `isTs71Version(v)` matching `>= 7.1.0` with prerelease inclusion so
+  `7.1.0-beta.*` and `7.1.1-rc` count as TypeScript 7.1+ while `7.0.2` and
+  `6.x` do not. `analyze` sets `ts71` and `typescript.effectiveTs71`, and
+  `analyzeDir` propagates the resolved target version and `ts71` into
+  `evaluateTsconfig` / `analyzeTsconfigDir` (honouring explicit `--target-ts`).
+- **`contentMappers` support in `src/tsconfig.js`**: `readTsconfig` preserves
+  top-level `contentMappers` (including shallow `extends` inheritance) and
+  locates it with `locateKey` for exact SARIF and terminal coordinates.
+  Non-empty `contentMappers` reports a `conflict` on 7.0.x (`ts7 && !ts71`),
+  a `warning` on `< 7.0`, and a non-failing `advisory` on 7.1+ reminding users
+  that CLI `tsc` requires `--runExternalCode` (`tsc --noEmit --runExternalCode`).
+- **`es2026` target and lib rule**: `target: "es2026"` or `lib` containing
+  `es2026` is accepted cleanly on 7.1+ and flagged before 7.1 (`conflict` on
+  7.0.x and 6.x, `warning` when version is unknown). Verified against real
+  `tsc@6.0.3`, `tsc@7.0.2`, and `tsc@7.1.1-rc` in `scripts/tsc-probe.js`.
+- **Worked example fixture (`test/fixtures/ts71-vue-mapper`)** and 13 new tests
+  (262 total) covering `7.1.1-rc` prereleases, `contentMappers` on 7.0.2 vs
+  7.1.1-rc, `es2026` target/lib rules, `db.json` staleness, Layout B/lockfile
+  propagation, and the bundled Action.
+
+### Changed
+- **Default target updated to `7.1.1-rc`**: `DEFAULT_TS_TARGET` in `src/core.js`,
+  `--target-ts` docs in `src/cli.js` and `action.yml`, and the TS7 fallback in
+  `scripts/tsc-probe.js` now default to `7.1.1-rc` (replacing `7.0.2`).
+- **Readiness ledger refreshed to `2026-12-05` (`src/db.json`)**: `generatedAt`
+  and all 25 `checkedAt` dates move to `2026-12-05` (`dbStaleness` reports
+  `stale: false`, `days: 0`). Updated `reason` and `fix` entries (including
+  `vue-tsc`, `@vue/language-tools`, `typescript-eslint`, `ts-morph`, and
+  `tsup`) to note that TypeScript 7.0 lacked a Compiler API while TypeScript
+  7.1 restores modular `typescript/sync`, `typescript/async`, `typescript/fs`,
+  and `typescript/ast` APIs, and to recommend `@vue/content-mapper` with
+  `contentMappers` as the native TS 7.1 path for `vue-tsc`. `typescript-eslint`
+  v8.74.0 (released 2026-11-23; v8.73.0 added experimental TS 7.1 IPC backend
+  support) still declares `peerDependencies.typescript` `>=4.8.4 <6.1.0`.
+- **Version-specific labels in `src/report.js`, `src/sarif.js`, and
+  `src/action.js`**: reports and SARIF rule descriptions distinguish 7.1+
+  from 7.0 where version-specific instead of hardcoding `TypeScript 7.0`.
+
 ## [3.4.1] - 2026-09-27
 
 ### Fixed

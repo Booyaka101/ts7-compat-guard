@@ -92,7 +92,7 @@ function buildSarif(results, opts = {}) {
       ensureRule({
         id: ruleId,
         name: `TS7Dep_${sanitize(conf.pkg)}`,
-        shortDescription: { text: `${conf.pkg} is incompatible with TypeScript 7.0` },
+        shortDescription: { text: `${conf.pkg} is incompatible with TypeScript 7` },
         fullDescription: { text: conf.reason },
         helpUri: DEP_HELP,
         help: { text: `Fix: ${conf.fix}` },

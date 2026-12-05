@@ -17,10 +17,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { isTs71Version } = require('../src/core');
 const { REMOVED_OPTIONS, evaluateTsconfig } = require('../src/tsconfig');
 
 const TS6 = process.argv[2] || '6.0.3';
-const TS7 = process.argv[3] || '7.0.2';
+const TS7 = process.argv[3] || '7.1.1-rc';
 
 // One or more samples per rule, so a rule nobody probes fails the run. A
 // sample names every rule it trips: 6.x only takes `outFile` alongside amd/system.
@@ -54,6 +55,8 @@ const SAMPLES = [
   ['suppress-excess-property-errors', { suppressExcessPropertyErrors: false }],
   ['suppress-implicit-any-index-errors', { suppressImplicitAnyIndexErrors: true }],
   ['references-prepend', {}, [{ path: './lib', prepend: true }]],
+  [(v) => (isTs71Version(v) ? null : 'es2026'), { target: 'es2026' }],
+  [(v) => (isTs71Version(v) ? null : 'es2026'), { lib: ['es2026'] }],
   [null, { strict: true }],
 ];
 
@@ -95,7 +98,7 @@ function guard(options, references, ctx) {
   return evaluateTsconfig(parsed, ctx).findings;
 }
 
-const probed = new Set(SAMPLES.flatMap(([id]) => [].concat(id)));
+const probed = new Set(SAMPLES.flatMap(([id]) => [].concat(typeof id === 'function' ? id('6.0.3') : id)));
 const unprobed = REMOVED_OPTIONS.map((r) => r.id).filter((id) => !probed.has(id));
 if (unprobed.length) {
   console.error(`tsc-probe: no sample for ${unprobed.join(', ')}`);
@@ -103,15 +106,16 @@ if (unprobed.length) {
 }
 
 const compilers = [
-  { ts: install(TS6), ctx: (v) => ({ ts7: false, tsVersion: v }), extra: { ignoreDeprecations: '6.0' } },
-  { ts: install(TS7), ctx: (v) => ({ ts7: true, tsVersion: v }), extra: {} },
+  { ts: install(TS6), ctx: (v) => ({ ts7: false, ts71: false, tsVersion: v }), extra: { ignoreDeprecations: '6.0' } },
+  { ts: install(TS7), ctx: (v) => ({ ts7: true, ts71: isTs71Version(v), tsVersion: v }), extra: {} },
 ];
 
 let failures = 0;
 for (const { ts, ctx, extra } of compilers) {
   console.log(`\ntypescript@${ts.version}`);
   for (const [id, options, references] of SAMPLES) {
-    const expected = [].concat(id || []);
+    const resolvedId = typeof id === 'function' ? id(ts.version) : id;
+    const expected = [].concat(resolvedId || []);
     const findings = guard(options, references, ctx(ts.version));
     const missing = expected.filter((e) => !findings.some((f) => f.id === e));
     const unexpected = findings.filter((f) => !expected.includes(f.id));

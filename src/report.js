@@ -1,6 +1,13 @@
 'use strict';
 
+const semver = require('semver');
+
 const TITLE = '=== TypeScript 7.0 / tsgo Readiness ===';
+
+function majorMinorLabel(version, fallback = '7.0') {
+  const p = version ? semver.coerce(version) : null;
+  return p ? `${p.major}.${p.minor}` : fallback;
+}
 
 /**
  * Overall status for a single result, across all three pillars.
@@ -98,7 +105,9 @@ function humanReport(result, opts = {}) {
   } else if (tsRaw == null && ts.effectiveVersion == null) {
     lines.push(c.dim('  typescript: not a direct dependency'));
   } else if (ts.effectiveTs7) {
-    const label = exact ? `TypeScript ${ts.effectiveVersion} detected` : 'TypeScript 7.0 detected';
+    const label = exact
+      ? `TypeScript ${ts.effectiveVersion} detected`
+      : `TypeScript ${majorMinorLabel(ts.effectiveVersion)} detected`;
     lines.push('  ' + c.red(`typescript ${tsRaw == null ? '(not declared)' : tsRaw} → ${label}`) + srcNote);
   } else {
     const label =
@@ -111,7 +120,7 @@ function humanReport(result, opts = {}) {
     lines.push(
       '  ' +
         c.red(
-          `TypeScript 7.0 detected via "${ts.ts7Alias.key}": ${ts.ts7Alias.raw}` +
+          `TypeScript ${majorMinorLabel(ts.ts7Alias.resolved)} detected via "${ts.ts7Alias.key}": ${ts.ts7Alias.raw}` +
             (ts.ts7Alias.source === 'node_modules' ? ` (installed ${ts.ts7Alias.resolved})` : '')
         )
     );
@@ -217,13 +226,18 @@ function humanReport(result, opts = {}) {
   // ---- tsconfig ----
   if (tsFindings.length > 0) {
     lines.push('');
-    lines.push(c.bold('  [tsconfig.json]'));
+    const tsTargetNote =
+      result.tsconfig && result.tsconfig.target
+        ? c.dim(`  (target: typescript ${result.tsconfig.target})`)
+        : '';
+    lines.push(c.bold('  [tsconfig.json]') + tsTargetNote);
     for (const f of tsFindings) {
       const loc = c.dim(` (${f.file}:${f.line})`);
       if (f.severity === 'conflict') {
         lines.push('  ' + c.red(`CONFLICT: ${f.option} — ${f.title}`) + loc);
       } else {
-        lines.push('  ' + c.yellow(`WARNING: ${f.option} — ${f.title} (breaks on upgrade to ^7)`) + loc);
+        const note = f.warningNote !== undefined ? f.warningNote : ' (breaks on upgrade to ^7)';
+        lines.push('  ' + c.yellow(`WARNING: ${f.option} — ${f.title}${note}`) + loc);
       }
       lines.push('    ' + c.dim(`Reason: ${f.reason}`));
       lines.push('    ' + c.yellow(`Fix: ${f.fix}`));
@@ -252,7 +266,7 @@ function humanReport(result, opts = {}) {
   const summary = `  ${parts.join(' · ')}`;
   const peerWarnings = peers.filter((p) => p.severity === 'warning').length;
   if (result.hasActiveConflict) {
-    lines.push(c.red(summary + ' — type-checking/builds will break under TypeScript 7.0.'));
+    lines.push(c.red(summary + ' — type-checking/builds will break under TypeScript 7.'));
   } else if (peerWarnings > 0 && result.warningCount === peerWarnings) {
     lines.push(c.yellow(summary + ' — these will not resolve against TypeScript 7.'));
   } else if (result.warningCount > 0 && result.shim && result.shim.present) {
@@ -355,7 +369,8 @@ function humanReportMany(agg, opts = {}) {
         }
       }
       for (const f of tsFindings.filter((x) => x.severity === 'warning')) {
-        lines.push('      ' + c.yellow(`WARNING: ${f.option} — ${f.title} (breaks on upgrade).`));
+        const note = f.warningNote !== undefined ? f.warningNote : ' (breaks on upgrade).';
+        lines.push('      ' + c.yellow(`WARNING: ${f.option} — ${f.title}${note}`));
       }
       for (const p of r.peerFindings || []) {
         lines.push('      ' + c.yellow(peerText(p)));
