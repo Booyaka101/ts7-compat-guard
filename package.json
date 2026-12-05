@@ -1,7 +1,7 @@
 {
   "name": "ts7-compat-guard",
-  "version": "3.4.1",
-  "description": "TypeScript 7.0 / tsgo readiness scanner with a dated readiness ledger — flags Compiler-API dependencies (until their release train actually supports TS7), scans the installed node_modules tree for bounded typescript peer ranges that exclude 7.x (catches transitive deps), detects the @typescript/typescript6 API shim in both documented layouts, removed tsconfig.json options (with exact line numbers), and behavioural advisories. Manifest/config only, no source-file scanning, no false positives. npx CLI + GitHub Action + SARIF.",
+  "version": "3.5.0",
+  "description": "TypeScript 7 (7.0 and 7.1) / tsgo readiness scanner with a dated readiness ledger: flags Compiler-API dependencies (until their release train supports TS7), scans installed node_modules for bounded typescript peer ranges excluding target TS (catches transitive deps), detects @typescript/typescript6 shims in both layouts, checks tsconfig.json options (removed in 7.0 or requiring 7.1+, with exact line numbers), and reports behavioural advisories. Manifest/config only, no source-file scanning, no false positives. npx CLI + GitHub Action + SARIF.",
   "bin": {
     "ts7-compat-guard": "src/cli.js"
   },
@@ -35,7 +35,9 @@
   "keywords": [
     "typescript",
     "typescript-7",
+    "typescript-7-1",
     "tsgo",
+    "content-mappers",
     "typescript-go",
     "corsa",
     "readiness",
