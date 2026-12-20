@@ -728,6 +728,645 @@ function toPosix(p) {
   return p.split(path.sep).join('/');
 }
 
+// -------------------------------------------------------------------------
+// JSONC span parser & verified --fix-tsconfig codemod (baseUrl + paths)
+// -------------------------------------------------------------------------
+
+function skipJsoncTrivia(text, idx) {
+  const n = text.length;
+  let i = idx;
+  while (i < n) {
+    const c = text[i];
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+      i++;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '/') {
+      i += 2;
+      while (i < n && text[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i++;
+      if (i >= n) throw new SyntaxError('Unterminated block comment in JSONC');
+      i += 2;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function readJsoncString(text, start) {
+  const quote = text[start];
+  const n = text.length;
+  let i = start + 1;
+  while (i < n) {
+    const c = text[i];
+    if (c === '\\') {
+      i += 2;
+      continue;
+    }
+    if (c === quote) {
+      const end = i + 1;
+      const raw = text.slice(start, end);
+      let value;
+      if (quote === '"') {
+        value = JSON.parse(raw);
+      } else {
+        // Single-quoted JSONC string: normalize to double-quoted for parsing.
+        const inner = raw.slice(1, -1).replace(/\\'/g, "'").replace(/(^|[^\\])"/g, '$1\\"');
+        value = JSON.parse('"' + inner + '"');
+      }
+      return { type: 'string', start, end, value };
+    }
+    i++;
+  }
+  throw new SyntaxError('Unterminated string literal in JSONC');
+}
+
+function readJsoncValue(text, idx) {
+  const i = skipJsoncTrivia(text, idx);
+  if (i >= text.length) throw new SyntaxError('Unexpected end of JSONC input');
+  const c = text[i];
+  if (c === '{') return readJsoncObject(text, i);
+  if (c === '[') return readJsoncArray(text, i);
+  if (c === '"' || c === "'") return readJsoncString(text, i);
+  let end = i;
+  while (end < text.length && !/[\s,}\]/]/.test(text[end])) end++;
+  const raw = text.slice(i, end);
+  return { type: 'primitive', start: i, end, value: JSON.parse(raw) };
+}
+
+function readJsoncObject(text, start) {
+  const properties = [];
+  let i = start + 1;
+  while (true) {
+    i = skipJsoncTrivia(text, i);
+    if (i >= text.length) throw new SyntaxError('Unterminated object in JSONC');
+    if (text[i] === '}') return { type: 'object', start, end: i + 1, properties };
+    if (text[i] !== '"' && text[i] !== "'") {
+      throw new SyntaxError(`Expected string key at offset ${i}`);
+    }
+    const keyNode = readJsoncString(text, i);
+    i = skipJsoncTrivia(text, keyNode.end);
+    if (text[i] !== ':') throw new SyntaxError(`Expected ":" after key "${keyNode.value}"`);
+    const colonIdx = i;
+    const valueNode = readJsoncValue(text, colonIdx + 1);
+    i = skipJsoncTrivia(text, valueNode.end);
+    let commaIdx = -1;
+    if (text[i] === ',') {
+      commaIdx = i;
+      i++;
+    } else if (text[i] !== '}') {
+      throw new SyntaxError(`Expected "," or "}" after property "${keyNode.value}"`);
+    }
+    properties.push({
+      key: keyNode.value,
+      keyStart: keyNode.start,
+      keyEnd: keyNode.end,
+      colonIdx,
+      value: valueNode,
+      commaIdx,
+    });
+  }
+}
+
+function readJsoncArray(text, start) {
+  const elements = [];
+  let i = start + 1;
+  while (true) {
+    i = skipJsoncTrivia(text, i);
+    if (i >= text.length) throw new SyntaxError('Unterminated array in JSONC');
+    if (text[i] === ']') return { type: 'array', start, end: i + 1, elements };
+    const elem = readJsoncValue(text, i);
+    elements.push(elem);
+    i = skipJsoncTrivia(text, elem.end);
+    if (text[i] === ',') {
+      i++;
+    } else if (text[i] !== ']') {
+      throw new SyntaxError(`Expected "," or "]" in array at offset ${i}`);
+    }
+  }
+}
+
+function parseJsoncAst(text) {
+  const root = readJsoncValue(text, 0);
+  const rest = skipJsoncTrivia(text, root.end);
+  if (rest !== text.length) throw new SyntaxError(`Unexpected trailing token at offset ${rest}`);
+  return root;
+}
+
+/**
+ * Rebase a single `compilerOptions.paths` target entry when removing `baseUrl`.
+ * Preserves `${configDir}` and absolute paths untouched; normalizes relative
+ * paths to posix `./...` or `../...` relative to the tsconfig directory.
+ */
+function rebasePathEntry(baseUrl, target) {
+  if (typeof target !== 'string') return target;
+  const normTarget = target.replace(/\\/g, '/');
+  if (
+    normTarget.startsWith('${configDir}') ||
+    normTarget.startsWith('/') ||
+    /^[a-zA-Z]:\//.test(normTarget)
+  ) {
+    return target;
+  }
+  const normBase = String(baseUrl).replace(/\\/g, '/').trim();
+  const joined = path.posix.join(normBase || '.', normTarget);
+  if (joined === '.') return './';
+  if (
+    joined.startsWith('${configDir}') ||
+    joined.startsWith('./') ||
+    joined.startsWith('../') ||
+    joined.startsWith('/')
+  ) {
+    return joined;
+  }
+  return './' + joined;
+}
+
+function lineStartOf(text, pos) {
+  const nl = text.lastIndexOf('\n', pos - 1);
+  return nl === -1 ? 0 : nl + 1;
+}
+
+function lineEndOf(text, pos) {
+  const nl = text.indexOf('\n', pos);
+  return nl === -1 ? text.length : nl + 1;
+}
+
+/**
+ * Compute minimal span edits to delete `props[idx]` from a JSONC object while
+ * keeping surrounding comments, formatting, and JSON/JSONC comma validity.
+ */
+function buildPropertyRemovalEdits(text, props, idx) {
+  const prop = props[idx];
+  const lStart = lineStartOf(text, prop.keyStart);
+  const endToken = prop.commaIdx !== -1 ? prop.commaIdx + 1 : prop.value.end;
+  const lEnd = lineEndOf(text, endToken);
+  const beforeOnLine = text.slice(lStart, prop.keyStart);
+  const afterOnLine = text.slice(endToken, lEnd);
+  const standaloneLine =
+    /^[ \t]*$/.test(beforeOnLine) && /^[ \t]*(?:\/\/[^\r\n]*)?\r?\n?$/.test(afterOnLine);
+
+  if (standaloneLine) {
+    if (prop.commaIdx !== -1) {
+      return [{ start: lStart, end: lEnd, replacement: '' }];
+    }
+    const edits = [];
+    if (idx > 0 && props[idx - 1].commaIdx !== -1) {
+      const prevComma = props[idx - 1].commaIdx;
+      edits.push({ start: prevComma, end: prevComma + 1, replacement: '' });
+    }
+    edits.push({ start: lStart, end: lEnd, replacement: '' });
+    return edits;
+  }
+
+  // Inline / single-line object fallback.
+  if (prop.commaIdx !== -1) {
+    let delEnd = prop.commaIdx + 1;
+    while (delEnd < text.length && (text[delEnd] === ' ' || text[delEnd] === '\t')) delEnd++;
+    return [{ start: prop.keyStart, end: delEnd, replacement: '' }];
+  }
+  if (idx > 0 && props[idx - 1].commaIdx !== -1) {
+    const prevComma = props[idx - 1].commaIdx;
+    const between = text.slice(prevComma + 1, prop.keyStart);
+    if (/^\s*$/.test(between)) {
+      return [{ start: prevComma, end: prop.value.end, replacement: '' }];
+    }
+    return [
+      { start: prevComma, end: prevComma + 1, replacement: '' },
+      { start: prop.keyStart, end: prop.value.end, replacement: '' },
+    ];
+  }
+  return [{ start: prop.keyStart, end: prop.value.end, replacement: '' }];
+}
+
+function applySpanEdits(text, edits) {
+  const sorted = edits.slice().sort((a, b) => b.start - a.start || b.end - a.end);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].end > sorted[i - 1].start) {
+      throw new Error('Overlapping JSONC span edits detected');
+    }
+  }
+  let out = text;
+  for (const e of sorted) {
+    out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+  }
+  return out;
+}
+
+function canonicalResolvePath(base, target) {
+  const normBase = String(base || '.')
+    .replace(/\\/g, '/')
+    .replace(/^\$\{configDir\}/, '/__cfg__');
+  const normTarget = String(target)
+    .replace(/\\/g, '/')
+    .replace(/^\$\{configDir\}/, '/__cfg__');
+  return path.posix.resolve('/__root__', normBase, normTarget);
+}
+
+function isAnchoredOrRelative(p) {
+  const s = String(p).replace(/\\/g, '/');
+  return (
+    s.startsWith('./') ||
+    s.startsWith('../') ||
+    s.startsWith('/') ||
+    s.startsWith('${configDir}') ||
+    /^[a-zA-Z]:\//.test(s)
+  );
+}
+
+function deepEqualJson(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null || typeof a !== typeof b) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqualJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (typeof a === 'object') {
+    const ka = Object.keys(a).sort();
+    const kb = Object.keys(b).sort();
+    if (ka.length !== kb.length) return false;
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] !== kb[i] || !deepEqualJson(a[ka[i]], b[kb[i]])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Closed-loop verification gate for a rewritten tsconfig.json.
+ * Proves:
+ *   1. Rewritten text parses cleanly as JSONC.
+ *   2. `baseUrl` is removed and the `base-url` finding is cleared with no new findings.
+ *   3. Every `paths` target resolves to the exact same canonical path and is no longer bare.
+ *   4. All unrelated tsconfig fields are preserved identically.
+ */
+function verifyTsconfigFix(beforeText, afterText, baseUrlValue, opts = {}) {
+  let beforeJson;
+  let afterJson;
+  try {
+    beforeJson = parseJsonc(beforeText);
+  } catch (e) {
+    return { ok: false, reason: `original tsconfig failed JSONC parse: ${e.message}` };
+  }
+  try {
+    afterJson = parseJsonc(afterText);
+  } catch (e) {
+    return { ok: false, reason: `rewritten tsconfig failed JSONC syntax check: ${e.message}` };
+  }
+
+  const beforeOpts = (beforeJson && beforeJson.compilerOptions) || {};
+  const afterOpts = (afterJson && afterJson.compilerOptions) || {};
+  if (Object.prototype.hasOwnProperty.call(afterOpts, 'baseUrl')) {
+    return { ok: false, reason: 'baseUrl is still present in rewritten compilerOptions' };
+  }
+
+  const inheritedOpts = opts.inheritedOptions || {};
+  const evalCtx = Object.assign({ ts7: true, ts71: true, tsVersion: '7.1.1-rc' }, opts.ctx || {});
+  const beforeEval = evaluateTsconfig(
+    {
+      options: Object.assign({}, inheritedOpts, beforeOpts),
+      references: Array.isArray(beforeJson.references) ? beforeJson.references : [],
+      contentMappers: Array.isArray(beforeJson.contentMappers) ? beforeJson.contentMappers : [],
+      raw: beforeText,
+    },
+    evalCtx
+  );
+  const afterEval = evaluateTsconfig(
+    {
+      options: Object.assign({}, inheritedOpts, afterOpts),
+      references: Array.isArray(afterJson.references) ? afterJson.references : [],
+      contentMappers: Array.isArray(afterJson.contentMappers) ? afterJson.contentMappers : [],
+      raw: afterText,
+    },
+    evalCtx
+  );
+
+  if (afterEval.findings.some((f) => f.id === 'base-url')) {
+    return {
+      ok: false,
+      reason: 're-scan still reports base-url finding (likely inherited from an extended config)',
+    };
+  }
+  const beforeIds = new Set(beforeEval.findings.map((f) => f.id));
+  const introduced = afterEval.findings.filter((f) => !beforeIds.has(f.id));
+  if (introduced.length > 0) {
+    return {
+      ok: false,
+      reason: `rewritten tsconfig introduced unexpected finding(s): ${introduced.map((f) => f.id).join(', ')}`,
+    };
+  }
+
+  // Semantic parity check for paths.
+  const beforePaths = beforeOpts.paths;
+  const afterPaths = afterOpts.paths;
+  if (beforePaths != null) {
+    if (!afterPaths || typeof afterPaths !== 'object' || Array.isArray(afterPaths)) {
+      return { ok: false, reason: 'rewritten tsconfig lost compilerOptions.paths' };
+    }
+    const beforeKeys = Object.keys(beforePaths).sort();
+    const afterKeys = Object.keys(afterPaths).sort();
+    if (!deepEqualJson(beforeKeys, afterKeys)) {
+      return { ok: false, reason: 'rewritten compilerOptions.paths keys differ from original' };
+    }
+    for (const alias of beforeKeys) {
+      const bArr = beforePaths[alias];
+      const aArr = afterPaths[alias];
+      if (!Array.isArray(bArr) || !Array.isArray(aArr) || bArr.length !== aArr.length) {
+        return { ok: false, reason: `rewritten paths["${alias}"] length mismatch` };
+      }
+      for (let i = 0; i < bArr.length; i++) {
+        const bt = bArr[i];
+        const at = aArr[i];
+        if (typeof bt !== 'string' || typeof at !== 'string') {
+          if (bt !== at) return { ok: false, reason: `non-string paths["${alias}"][${i}] mutated` };
+          continue;
+        }
+        if (!isAnchoredOrRelative(at)) {
+          return {
+            ok: false,
+            reason: `stale non-relative path "${at}" left in paths["${alias}"] after removing baseUrl`,
+          };
+        }
+        if (canonicalResolvePath(baseUrlValue, bt) !== canonicalResolvePath('.', at)) {
+          return {
+            ok: false,
+            reason: `paths["${alias}"][${i}] resolution drift: "${bt}" with baseUrl "${baseUrlValue}" != "${at}"`,
+          };
+        }
+      }
+    }
+  } else if (afterPaths != null) {
+    return { ok: false, reason: 'unexpected compilerOptions.paths introduced during fix' };
+  }
+
+  // Ensure no unrelated keys were modified.
+  const stripTarget = (obj) => {
+    const clone = JSON.parse(JSON.stringify(obj));
+    if (clone && clone.compilerOptions && typeof clone.compilerOptions === 'object') {
+      delete clone.compilerOptions.baseUrl;
+      delete clone.compilerOptions.paths;
+    }
+    return clone;
+  };
+  if (!deepEqualJson(stripTarget(beforeJson), stripTarget(afterJson))) {
+    return { ok: false, reason: 'rewritten tsconfig modified unrelated fields' };
+  }
+
+  return { ok: true, beforeFindings: beforeEval.findings.length, afterFindings: afterEval.findings.length };
+}
+
+/**
+ * JSONC-preserving codemod: removes deprecated `compilerOptions.baseUrl` and
+ * safely rebases all `compilerOptions.paths` entries relative to the tsconfig
+ * location. Always runs `verifyTsconfigFix` before returning `changed: true`.
+ */
+function fixTsconfigText(rawText, opts = {}) {
+  const hasBom = rawText.charCodeAt(0) === 0xfeff;
+  const text = hasBom ? rawText.slice(1) : rawText;
+
+  let ast;
+  try {
+    ast = parseJsoncAst(text);
+  } catch (e) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: `Could not parse JSONC: ${e.message}`,
+    };
+  }
+  if (ast.type !== 'object') {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: 'tsconfig root must be a JSON object',
+    };
+  }
+
+  const coProps = ast.properties.filter((p) => p.key === 'compilerOptions');
+  if (coProps.length > 1) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: 'Duplicate compilerOptions keys found; fix manually',
+    };
+  }
+  const coProp = coProps[0];
+  if (!coProp || coProp.value.type !== 'object') {
+    return {
+      changed: false,
+      verified: true,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      skipped: true,
+      reason: 'No compilerOptions.baseUrl present',
+    };
+  }
+
+  const props = coProp.value.properties;
+  const baseIndices = [];
+  for (let i = 0; i < props.length; i++) {
+    if (props[i].key === 'baseUrl') baseIndices.push(i);
+  }
+  if (baseIndices.length === 0) {
+    const inheritedBase =
+      opts.inheritedOptions && Object.prototype.hasOwnProperty.call(opts.inheritedOptions, 'baseUrl');
+    return {
+      changed: false,
+      verified: true,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      skipped: true,
+      reason: inheritedBase
+        ? 'baseUrl is inherited via extends; fix the extended base tsconfig directly'
+        : 'No compilerOptions.baseUrl present',
+    };
+  }
+  if (baseIndices.length > 1) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: 'Duplicate baseUrl keys in compilerOptions; fix manually',
+    };
+  }
+
+  const baseIdx = baseIndices[0];
+  const baseProp = props[baseIdx];
+  if (baseProp.value.type !== 'string') {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: 'compilerOptions.baseUrl is not a string; cannot safely rebase paths',
+    };
+  }
+  const baseUrlValue = baseProp.value.value;
+
+  const edits = buildPropertyRemovalEdits(text, props, baseIdx);
+  const rebasedPaths = [];
+
+  const pathsProp = props.find((p) => p.key === 'paths');
+  if (pathsProp) {
+    if (pathsProp.value.type !== 'object') {
+      return {
+        changed: false,
+        verified: false,
+        removedBaseUrl: null,
+        rebasedPaths: [],
+        text: rawText,
+        error: 'compilerOptions.paths is not an object; cannot safely rebase',
+      };
+    }
+    for (const aliasProp of pathsProp.value.properties) {
+      if (aliasProp.value.type !== 'array') {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: `compilerOptions.paths["${aliasProp.key}"] is not an array; cannot safely rebase`,
+        };
+      }
+      for (const el of aliasProp.value.elements) {
+        if (el.type !== 'string') continue;
+        const rebased = rebasePathEntry(baseUrlValue, el.value);
+        if (rebased !== el.value) {
+          edits.push({ start: el.start, end: el.end, replacement: JSON.stringify(rebased) });
+          rebasedPaths.push({ alias: aliasProp.key, from: el.value, to: rebased });
+        }
+      }
+    }
+  } else if (opts.inheritedOptions && opts.inheritedOptions.paths) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error:
+        'compilerOptions.paths is inherited via extends while baseUrl is local; rebase paths in the extended config manually',
+    };
+  }
+
+  let candidate;
+  try {
+    candidate = applySpanEdits(text, edits);
+  } catch (e) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: e.message,
+    };
+  }
+
+  const verification = verifyTsconfigFix(text, candidate, baseUrlValue, opts);
+  if (!verification.ok) {
+    return {
+      changed: false,
+      verified: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      text: rawText,
+      error: `Closed-loop verification rejected fix: ${verification.reason}`,
+    };
+  }
+
+  return {
+    changed: true,
+    verified: true,
+    removedBaseUrl: baseUrlValue,
+    rebasedPaths,
+    text: (hasBom ? '\uFEFF' : '') + candidate,
+    error: null,
+  };
+}
+
+/**
+ * Load parent options from a tsconfig's relative `extends` chain (if any) so
+ * closed-loop verification can detect inherited `baseUrl` or `paths`.
+ */
+function readInheritedOptions(tsconfigPath, leafJson) {
+  const ext = leafJson && leafJson.extends;
+  const extList = Array.isArray(ext) ? ext : ext != null ? [ext] : [];
+  let inherited = {};
+  for (const e of extList) {
+    if (typeof e === 'string' && (e.startsWith('./') || e.startsWith('../') || e.startsWith('/'))) {
+      let resolved = path.resolve(path.dirname(tsconfigPath), e);
+      if (!/\.json$/i.test(resolved)) resolved += '.json';
+      if (fs.existsSync(resolved)) {
+        const parent = readTsconfig(resolved);
+        if (!parent.parseError) inherited = Object.assign({}, inherited, parent.options);
+      }
+    }
+  }
+  return inherited;
+}
+
+/**
+ * Apply the verified JSONC-preserving tsconfig codemod to a file on disk.
+ * Never writes if closed-loop verification fails or `opts.write === false`.
+ */
+function fixTsconfigFile(tsconfigPath, opts = {}) {
+  let raw;
+  try {
+    raw = fs.readFileSync(tsconfigPath, 'utf8');
+  } catch (e) {
+    return {
+      path: tsconfigPath,
+      changed: false,
+      verified: false,
+      wrote: false,
+      removedBaseUrl: null,
+      rebasedPaths: [],
+      error: `Could not read ${tsconfigPath}: ${e.message}`,
+    };
+  }
+
+  let inheritedOptions = {};
+  try {
+    const leafJson = parseJsonc(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+    inheritedOptions = readInheritedOptions(tsconfigPath, leafJson);
+  } catch (_) {
+    /* parse errors are reported cleanly by fixTsconfigText */
+  }
+
+  const res = fixTsconfigText(raw, Object.assign({}, opts, { inheritedOptions }));
+  let wrote = false;
+  if (res.changed && res.verified && opts.write !== false) {
+    fs.writeFileSync(tsconfigPath, res.text, 'utf8');
+    wrote = true;
+  }
+  return Object.assign({ path: tsconfigPath, wrote }, res);
+}
+
 module.exports = {
   REMOVED_OPTIONS,
   ADVISORY_RULES,
@@ -735,6 +1374,11 @@ module.exports = {
   stripComments,
   removeTrailingCommas,
   parseJsonc,
+  parseJsoncAst,
+  rebasePathEntry,
+  verifyTsconfigFix,
+  fixTsconfigText,
+  fixTsconfigFile,
   locateKey,
   findTsconfig,
   readTsconfig,

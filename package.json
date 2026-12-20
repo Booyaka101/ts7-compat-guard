@@ -12,6 +12,7 @@
     "./sarif": "./src/sarif.js",
     "./db-check": "./src/db-check.js",
     "./tsconfig": "./src/tsconfig.js",
+    "./probe": "./src/probe.js",
     "./db.json": "./src/db.json",
     "./package.json": "./package.json"
   },

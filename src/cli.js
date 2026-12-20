@@ -65,6 +65,15 @@ Options:
                       version is stated, not assumed.
   --no-peers          Skip the installed-tree peer scan
   --no-tsconfig       Skip tsconfig.json analysis (dependencies only)
+  --fix-tsconfig      Safely remove deprecated baseUrl and rebase paths in
+                      tsconfig.json while preserving JSONC comments and
+                      formatting (verified by closed-loop re-scan before write)
+  --dry-run           With --fix-tsconfig, verify and report edits without writing
+  --probe             Opt-in zero-emit native TS 7.x probe (typescript/sync,
+                      tsgo, or TS 7 tsc) reporting delta diagnostics
+  --probe-bin <path>  Explicit tsgo/tsc binary path for --probe (implies --probe)
+  --probe-baseline <path>
+                      Explicit pre-7 tsc binary for differential --probe deltas
   --no-config         Do not read .ts7guardrc.json
   -h, --help          Show this help
   -v, --version       Show version
@@ -96,6 +105,11 @@ function parseArgs(argv) {
     db: null,
     config: true,
     tsconfig: true,
+    fixTsconfig: false,
+    dryRun: false,
+    probe: false,
+    probeBin: null,
+    probeBaseline: null,
     peers: true,
     strictPeers: false,
     strictUndetermined: false,
@@ -143,7 +157,22 @@ function parseArgs(argv) {
     else if (a === '--no-peers') opts.peers = false;
     else if (a === '--no-config') opts.config = false;
     else if (a === '--no-tsconfig') opts.tsconfig = false;
-    else if (a === '-h' || a === '--help') opts.help = true;
+    else if (a === '--fix-tsconfig') opts.fixTsconfig = true;
+    else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--probe') opts.probe = true;
+    else if (a === '--probe-bin') {
+      opts.probeBin = takeValue(++i, '--probe-bin');
+      opts.probe = true;
+    } else if (a.startsWith('--probe-bin=')) {
+      opts.probeBin = a.slice('--probe-bin='.length);
+      opts.probe = true;
+    } else if (a === '--probe-baseline') {
+      opts.probeBaseline = takeValue(++i, '--probe-baseline');
+      opts.probe = true;
+    } else if (a.startsWith('--probe-baseline=')) {
+      opts.probeBaseline = a.slice('--probe-baseline='.length);
+      opts.probe = true;
+    } else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '-v' || a === '--version') opts.version = true;
     else throw new UsageError(`Unknown argument: ${a}`);
   }
@@ -234,6 +263,9 @@ function run(argv, io = {}) {
     strictPeers: opts.strictPeers,
     strictUndetermined: opts.strictUndetermined,
     targetTs: opts.targetTs || undefined,
+    probe: opts.probe,
+    probeBin: opts.probeBin || undefined,
+    baselineBin: opts.probeBaseline || undefined,
   };
   const color = !!isTTY && !process.env.NO_COLOR;
 
@@ -250,7 +282,22 @@ function run(argv, io = {}) {
       err(`Error: no package.json found under ${path.resolve(opts.dir)}\n`);
       return 2;
     }
+    const fixesByDir = new Map();
+    if (opts.fixTsconfig && opts.tsconfig) {
+      for (const d of dirs) {
+        const fixRes = applyTsconfigFixForDir(d, opts);
+        if (fixRes) fixesByDir.set(d, fixRes);
+      }
+    }
     const agg = core.analyzeMany(dirs, Object.assign({ root: opts.dir }, analyzeOpts));
+    for (const r of agg.results) {
+      if (fixesByDir.has(r.dir)) r.tsconfigFix = fixesByDir.get(r.dir);
+    }
+    const explicitProbeErr = agg.results.find((r) => r.probe && r.probe.explicitError);
+    if (explicitProbeErr) {
+      err(`Error: ${explicitProbeErr.probe.error}\n`);
+      return 2;
+    }
 
     if (opts.sarif) {
       const sarif = buildSarif(agg.results, {
@@ -268,11 +315,17 @@ function run(argv, io = {}) {
   }
 
   // ---- single ----
+  const fixRes = opts.fixTsconfig && opts.tsconfig ? applyTsconfigFixForDir(opts.dir, opts) : null;
   let result;
   try {
     result = core.analyzeDir(opts.dir, analyzeOpts);
   } catch (e) {
     err(`Error: ${e.message}\n`);
+    return 2;
+  }
+  if (fixRes) result.tsconfigFix = fixRes;
+  if (result.probe && result.probe.explicitError) {
+    err(`Error: ${result.probe.error}\n`);
     return 2;
   }
 
@@ -291,6 +344,24 @@ function run(argv, io = {}) {
 
   if (mode === 'fail' && result.hasActiveConflict) return 1;
   return 0;
+}
+
+function applyTsconfigFixForDir(dir, opts) {
+  const tsconfigPath = core.tsconfig.findTsconfig(dir);
+  if (!tsconfigPath) return null;
+  const res = core.tsconfig.fixTsconfigFile(tsconfigPath, { write: !opts.dryRun });
+  return {
+    path: path.relative(dir, tsconfigPath).split(path.sep).join('/') || 'tsconfig.json',
+    changed: res.changed,
+    verified: res.verified,
+    wrote: res.wrote,
+    dryRun: !!opts.dryRun,
+    skipped: !!res.skipped,
+    reason: res.reason || null,
+    removedBaseUrl: res.removedBaseUrl,
+    rebasedPaths: res.rebasedPaths,
+    error: res.error || null,
+  };
 }
 
 function emitSarif(sarif, opts, out, err) {
