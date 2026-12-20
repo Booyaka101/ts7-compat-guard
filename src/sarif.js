@@ -222,6 +222,35 @@ function buildSarif(results, opts = {}) {
         partialFingerprints: { ts7CompatGuard: `${tsUri}::risk::${a.id}` },
       });
     }
+
+    // ---- opt-in tsgo probe delta diagnostics ----
+    const probeDelta = (r.probe && r.probe.ran && r.probe.deltaDiagnostics) || [];
+    for (const d of probeDelta) {
+      const ruleId = `ts7-compat/probe/${d.code || 'TS'}`;
+      const diagUri = d.file
+        ? toPosix(path.relative(root, path.resolve(r.dir || root, d.file)))
+        : tsUri;
+      ensureRule({
+        id: ruleId,
+        name: `TS7Probe_${sanitize(d.code || 'TS')}`,
+        shortDescription: { text: `TypeScript 7.x probe delta diagnostic ${d.code}` },
+        fullDescription: {
+          text: 'Zero-emit TypeScript 7.x compiler probe reported a diagnostic not present in baseline.',
+        },
+        helpUri: DEP_HELP,
+        defaultConfiguration: { level: 'error' },
+        properties: { tags: ['typescript', 'typescript-7', 'tsgo', 'probe'] },
+      });
+      sarifResults.push({
+        ruleId,
+        level: d.category === 'error' ? 'error' : d.category === 'warning' ? 'warning' : 'note',
+        message: { text: `${d.code}: ${d.message}` },
+        locations: [location(diagUri, d.line, d.column)],
+        partialFingerprints: {
+          ts7CompatGuard: `${diagUri}::probe::${d.code}::${d.line}:${d.column}`,
+        },
+      });
+    }
   }
 
   return {

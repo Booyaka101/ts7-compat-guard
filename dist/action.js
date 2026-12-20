@@ -2986,6 +2986,545 @@ var require_tsconfig = __commonJS({
     function toPosix(p) {
       return p.split(path2.sep).join("/");
     }
+    function skipJsoncTrivia(text, idx) {
+      const n = text.length;
+      let i = idx;
+      while (i < n) {
+        const c = text[i];
+        if (c === " " || c === "	" || c === "\r" || c === "\n") {
+          i++;
+          continue;
+        }
+        if (c === "/" && text[i + 1] === "/") {
+          i += 2;
+          while (i < n && text[i] !== "\n") i++;
+          continue;
+        }
+        if (c === "/" && text[i + 1] === "*") {
+          i += 2;
+          while (i < n && !(text[i] === "*" && text[i + 1] === "/")) i++;
+          if (i >= n) throw new SyntaxError("Unterminated block comment in JSONC");
+          i += 2;
+          continue;
+        }
+        break;
+      }
+      return i;
+    }
+    function readJsoncString(text, start) {
+      const quote = text[start];
+      const n = text.length;
+      let i = start + 1;
+      while (i < n) {
+        const c = text[i];
+        if (c === "\\") {
+          i += 2;
+          continue;
+        }
+        if (c === quote) {
+          const end = i + 1;
+          const raw = text.slice(start, end);
+          let value;
+          if (quote === '"') {
+            value = JSON.parse(raw);
+          } else {
+            const inner = raw.slice(1, -1).replace(/\\'/g, "'").replace(/(^|[^\\])"/g, '$1\\"');
+            value = JSON.parse('"' + inner + '"');
+          }
+          return { type: "string", start, end, value };
+        }
+        i++;
+      }
+      throw new SyntaxError("Unterminated string literal in JSONC");
+    }
+    function readJsoncValue(text, idx) {
+      const i = skipJsoncTrivia(text, idx);
+      if (i >= text.length) throw new SyntaxError("Unexpected end of JSONC input");
+      const c = text[i];
+      if (c === "{") return readJsoncObject(text, i);
+      if (c === "[") return readJsoncArray(text, i);
+      if (c === '"' || c === "'") return readJsoncString(text, i);
+      let end = i;
+      while (end < text.length && !/[\s,}\]/]/.test(text[end])) end++;
+      const raw = text.slice(i, end);
+      return { type: "primitive", start: i, end, value: JSON.parse(raw) };
+    }
+    function readJsoncObject(text, start) {
+      const properties = [];
+      let i = start + 1;
+      while (true) {
+        i = skipJsoncTrivia(text, i);
+        if (i >= text.length) throw new SyntaxError("Unterminated object in JSONC");
+        if (text[i] === "}") return { type: "object", start, end: i + 1, properties };
+        if (text[i] !== '"' && text[i] !== "'") {
+          throw new SyntaxError(`Expected string key at offset ${i}`);
+        }
+        const keyNode = readJsoncString(text, i);
+        i = skipJsoncTrivia(text, keyNode.end);
+        if (text[i] !== ":") throw new SyntaxError(`Expected ":" after key "${keyNode.value}"`);
+        const colonIdx = i;
+        const valueNode = readJsoncValue(text, colonIdx + 1);
+        i = skipJsoncTrivia(text, valueNode.end);
+        let commaIdx = -1;
+        if (text[i] === ",") {
+          commaIdx = i;
+          i++;
+        } else if (text[i] !== "}") {
+          throw new SyntaxError(`Expected "," or "}" after property "${keyNode.value}"`);
+        }
+        properties.push({
+          key: keyNode.value,
+          keyStart: keyNode.start,
+          keyEnd: keyNode.end,
+          colonIdx,
+          value: valueNode,
+          commaIdx
+        });
+      }
+    }
+    function readJsoncArray(text, start) {
+      const elements = [];
+      let i = start + 1;
+      while (true) {
+        i = skipJsoncTrivia(text, i);
+        if (i >= text.length) throw new SyntaxError("Unterminated array in JSONC");
+        if (text[i] === "]") return { type: "array", start, end: i + 1, elements };
+        const elem = readJsoncValue(text, i);
+        elements.push(elem);
+        i = skipJsoncTrivia(text, elem.end);
+        if (text[i] === ",") {
+          i++;
+        } else if (text[i] !== "]") {
+          throw new SyntaxError(`Expected "," or "]" in array at offset ${i}`);
+        }
+      }
+    }
+    function parseJsoncAst(text) {
+      const root = readJsoncValue(text, 0);
+      const rest = skipJsoncTrivia(text, root.end);
+      if (rest !== text.length) throw new SyntaxError(`Unexpected trailing token at offset ${rest}`);
+      return root;
+    }
+    function rebasePathEntry(baseUrl, target) {
+      if (typeof target !== "string") return target;
+      const normTarget = target.replace(/\\/g, "/");
+      if (normTarget.startsWith("${configDir}") || normTarget.startsWith("/") || /^[a-zA-Z]:\//.test(normTarget)) {
+        return target;
+      }
+      const normBase = String(baseUrl).replace(/\\/g, "/").trim();
+      const joined = path2.posix.join(normBase || ".", normTarget);
+      if (joined === ".") return "./";
+      if (joined.startsWith("${configDir}") || joined.startsWith("./") || joined.startsWith("../") || joined.startsWith("/")) {
+        return joined;
+      }
+      return "./" + joined;
+    }
+    function lineStartOf(text, pos) {
+      const nl = text.lastIndexOf("\n", pos - 1);
+      return nl === -1 ? 0 : nl + 1;
+    }
+    function lineEndOf(text, pos) {
+      const nl = text.indexOf("\n", pos);
+      return nl === -1 ? text.length : nl + 1;
+    }
+    function buildPropertyRemovalEdits(text, props, idx) {
+      const prop = props[idx];
+      const lStart = lineStartOf(text, prop.keyStart);
+      const endToken = prop.commaIdx !== -1 ? prop.commaIdx + 1 : prop.value.end;
+      const lEnd = lineEndOf(text, endToken);
+      const beforeOnLine = text.slice(lStart, prop.keyStart);
+      const afterOnLine = text.slice(endToken, lEnd);
+      const standaloneLine = /^[ \t]*$/.test(beforeOnLine) && /^[ \t]*(?:\/\/[^\r\n]*)?\r?\n?$/.test(afterOnLine);
+      if (standaloneLine) {
+        if (prop.commaIdx !== -1) {
+          return [{ start: lStart, end: lEnd, replacement: "" }];
+        }
+        const edits = [];
+        if (idx > 0 && props[idx - 1].commaIdx !== -1) {
+          const prevComma = props[idx - 1].commaIdx;
+          edits.push({ start: prevComma, end: prevComma + 1, replacement: "" });
+        }
+        edits.push({ start: lStart, end: lEnd, replacement: "" });
+        return edits;
+      }
+      if (prop.commaIdx !== -1) {
+        let delEnd = prop.commaIdx + 1;
+        while (delEnd < text.length && (text[delEnd] === " " || text[delEnd] === "	")) delEnd++;
+        return [{ start: prop.keyStart, end: delEnd, replacement: "" }];
+      }
+      if (idx > 0 && props[idx - 1].commaIdx !== -1) {
+        const prevComma = props[idx - 1].commaIdx;
+        const between = text.slice(prevComma + 1, prop.keyStart);
+        if (/^\s*$/.test(between)) {
+          return [{ start: prevComma, end: prop.value.end, replacement: "" }];
+        }
+        return [
+          { start: prevComma, end: prevComma + 1, replacement: "" },
+          { start: prop.keyStart, end: prop.value.end, replacement: "" }
+        ];
+      }
+      return [{ start: prop.keyStart, end: prop.value.end, replacement: "" }];
+    }
+    function applySpanEdits(text, edits) {
+      const sorted = edits.slice().sort((a, b) => b.start - a.start || b.end - a.end);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].end > sorted[i - 1].start) {
+          throw new Error("Overlapping JSONC span edits detected");
+        }
+      }
+      let out = text;
+      for (const e of sorted) {
+        out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+      }
+      return out;
+    }
+    function canonicalResolvePath(base, target) {
+      const normBase = String(base || ".").replace(/\\/g, "/").replace(/^\$\{configDir\}/, "/__cfg__");
+      const normTarget = String(target).replace(/\\/g, "/").replace(/^\$\{configDir\}/, "/__cfg__");
+      return path2.posix.resolve("/__root__", normBase, normTarget);
+    }
+    function isAnchoredOrRelative(p) {
+      const s = String(p).replace(/\\/g, "/");
+      return s.startsWith("./") || s.startsWith("../") || s.startsWith("/") || s.startsWith("${configDir}") || /^[a-zA-Z]:\//.test(s);
+    }
+    function deepEqualJson(a, b) {
+      if (a === b) return true;
+      if (a == null || b == null || typeof a !== typeof b) return false;
+      if (Array.isArray(a)) {
+        if (!Array.isArray(b) || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) {
+          if (!deepEqualJson(a[i], b[i])) return false;
+        }
+        return true;
+      }
+      if (typeof a === "object") {
+        const ka = Object.keys(a).sort();
+        const kb = Object.keys(b).sort();
+        if (ka.length !== kb.length) return false;
+        for (let i = 0; i < ka.length; i++) {
+          if (ka[i] !== kb[i] || !deepEqualJson(a[ka[i]], b[kb[i]])) return false;
+        }
+        return true;
+      }
+      return false;
+    }
+    function verifyTsconfigFix(beforeText, afterText, baseUrlValue, opts = {}) {
+      let beforeJson;
+      let afterJson;
+      try {
+        beforeJson = parseJsonc(beforeText);
+      } catch (e) {
+        return { ok: false, reason: `original tsconfig failed JSONC parse: ${e.message}` };
+      }
+      try {
+        afterJson = parseJsonc(afterText);
+      } catch (e) {
+        return { ok: false, reason: `rewritten tsconfig failed JSONC syntax check: ${e.message}` };
+      }
+      const beforeOpts = beforeJson && beforeJson.compilerOptions || {};
+      const afterOpts = afterJson && afterJson.compilerOptions || {};
+      if (Object.prototype.hasOwnProperty.call(afterOpts, "baseUrl")) {
+        return { ok: false, reason: "baseUrl is still present in rewritten compilerOptions" };
+      }
+      const inheritedOpts = opts.inheritedOptions || {};
+      const evalCtx = Object.assign({ ts7: true, ts71: true, tsVersion: "7.1.1-rc" }, opts.ctx || {});
+      const beforeEval = evaluateTsconfig(
+        {
+          options: Object.assign({}, inheritedOpts, beforeOpts),
+          references: Array.isArray(beforeJson.references) ? beforeJson.references : [],
+          contentMappers: Array.isArray(beforeJson.contentMappers) ? beforeJson.contentMappers : [],
+          raw: beforeText
+        },
+        evalCtx
+      );
+      const afterEval = evaluateTsconfig(
+        {
+          options: Object.assign({}, inheritedOpts, afterOpts),
+          references: Array.isArray(afterJson.references) ? afterJson.references : [],
+          contentMappers: Array.isArray(afterJson.contentMappers) ? afterJson.contentMappers : [],
+          raw: afterText
+        },
+        evalCtx
+      );
+      if (afterEval.findings.some((f) => f.id === "base-url")) {
+        return {
+          ok: false,
+          reason: "re-scan still reports base-url finding (likely inherited from an extended config)"
+        };
+      }
+      const beforeIds = new Set(beforeEval.findings.map((f) => f.id));
+      const introduced = afterEval.findings.filter((f) => !beforeIds.has(f.id));
+      if (introduced.length > 0) {
+        return {
+          ok: false,
+          reason: `rewritten tsconfig introduced unexpected finding(s): ${introduced.map((f) => f.id).join(", ")}`
+        };
+      }
+      const beforePaths = beforeOpts.paths;
+      const afterPaths = afterOpts.paths;
+      if (beforePaths != null) {
+        if (!afterPaths || typeof afterPaths !== "object" || Array.isArray(afterPaths)) {
+          return { ok: false, reason: "rewritten tsconfig lost compilerOptions.paths" };
+        }
+        const beforeKeys = Object.keys(beforePaths).sort();
+        const afterKeys = Object.keys(afterPaths).sort();
+        if (!deepEqualJson(beforeKeys, afterKeys)) {
+          return { ok: false, reason: "rewritten compilerOptions.paths keys differ from original" };
+        }
+        for (const alias of beforeKeys) {
+          const bArr = beforePaths[alias];
+          const aArr = afterPaths[alias];
+          if (!Array.isArray(bArr) || !Array.isArray(aArr) || bArr.length !== aArr.length) {
+            return { ok: false, reason: `rewritten paths["${alias}"] length mismatch` };
+          }
+          for (let i = 0; i < bArr.length; i++) {
+            const bt = bArr[i];
+            const at = aArr[i];
+            if (typeof bt !== "string" || typeof at !== "string") {
+              if (bt !== at) return { ok: false, reason: `non-string paths["${alias}"][${i}] mutated` };
+              continue;
+            }
+            if (!isAnchoredOrRelative(at)) {
+              return {
+                ok: false,
+                reason: `stale non-relative path "${at}" left in paths["${alias}"] after removing baseUrl`
+              };
+            }
+            if (canonicalResolvePath(baseUrlValue, bt) !== canonicalResolvePath(".", at)) {
+              return {
+                ok: false,
+                reason: `paths["${alias}"][${i}] resolution drift: "${bt}" with baseUrl "${baseUrlValue}" != "${at}"`
+              };
+            }
+          }
+        }
+      } else if (afterPaths != null) {
+        return { ok: false, reason: "unexpected compilerOptions.paths introduced during fix" };
+      }
+      const stripTarget = (obj) => {
+        const clone = JSON.parse(JSON.stringify(obj));
+        if (clone && clone.compilerOptions && typeof clone.compilerOptions === "object") {
+          delete clone.compilerOptions.baseUrl;
+          delete clone.compilerOptions.paths;
+        }
+        return clone;
+      };
+      if (!deepEqualJson(stripTarget(beforeJson), stripTarget(afterJson))) {
+        return { ok: false, reason: "rewritten tsconfig modified unrelated fields" };
+      }
+      return { ok: true, beforeFindings: beforeEval.findings.length, afterFindings: afterEval.findings.length };
+    }
+    function fixTsconfigText(rawText, opts = {}) {
+      const hasBom = rawText.charCodeAt(0) === 65279;
+      const text = hasBom ? rawText.slice(1) : rawText;
+      let ast;
+      try {
+        ast = parseJsoncAst(text);
+      } catch (e) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: `Could not parse JSONC: ${e.message}`
+        };
+      }
+      if (ast.type !== "object") {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: "tsconfig root must be a JSON object"
+        };
+      }
+      const coProps = ast.properties.filter((p) => p.key === "compilerOptions");
+      if (coProps.length > 1) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: "Duplicate compilerOptions keys found; fix manually"
+        };
+      }
+      const coProp = coProps[0];
+      if (!coProp || coProp.value.type !== "object") {
+        return {
+          changed: false,
+          verified: true,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          skipped: true,
+          reason: "No compilerOptions.baseUrl present"
+        };
+      }
+      const props = coProp.value.properties;
+      const baseIndices = [];
+      for (let i = 0; i < props.length; i++) {
+        if (props[i].key === "baseUrl") baseIndices.push(i);
+      }
+      if (baseIndices.length === 0) {
+        const inheritedBase = opts.inheritedOptions && Object.prototype.hasOwnProperty.call(opts.inheritedOptions, "baseUrl");
+        return {
+          changed: false,
+          verified: true,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          skipped: true,
+          reason: inheritedBase ? "baseUrl is inherited via extends; fix the extended base tsconfig directly" : "No compilerOptions.baseUrl present"
+        };
+      }
+      if (baseIndices.length > 1) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: "Duplicate baseUrl keys in compilerOptions; fix manually"
+        };
+      }
+      const baseIdx = baseIndices[0];
+      const baseProp = props[baseIdx];
+      if (baseProp.value.type !== "string") {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: "compilerOptions.baseUrl is not a string; cannot safely rebase paths"
+        };
+      }
+      const baseUrlValue = baseProp.value.value;
+      const edits = buildPropertyRemovalEdits(text, props, baseIdx);
+      const rebasedPaths = [];
+      const pathsProp = props.find((p) => p.key === "paths");
+      if (pathsProp) {
+        if (pathsProp.value.type !== "object") {
+          return {
+            changed: false,
+            verified: false,
+            removedBaseUrl: null,
+            rebasedPaths: [],
+            text: rawText,
+            error: "compilerOptions.paths is not an object; cannot safely rebase"
+          };
+        }
+        for (const aliasProp of pathsProp.value.properties) {
+          if (aliasProp.value.type !== "array") {
+            return {
+              changed: false,
+              verified: false,
+              removedBaseUrl: null,
+              rebasedPaths: [],
+              text: rawText,
+              error: `compilerOptions.paths["${aliasProp.key}"] is not an array; cannot safely rebase`
+            };
+          }
+          for (const el of aliasProp.value.elements) {
+            if (el.type !== "string") continue;
+            const rebased = rebasePathEntry(baseUrlValue, el.value);
+            if (rebased !== el.value) {
+              edits.push({ start: el.start, end: el.end, replacement: JSON.stringify(rebased) });
+              rebasedPaths.push({ alias: aliasProp.key, from: el.value, to: rebased });
+            }
+          }
+        }
+      } else if (opts.inheritedOptions && opts.inheritedOptions.paths) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: "compilerOptions.paths is inherited via extends while baseUrl is local; rebase paths in the extended config manually"
+        };
+      }
+      let candidate;
+      try {
+        candidate = applySpanEdits(text, edits);
+      } catch (e) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: e.message
+        };
+      }
+      const verification = verifyTsconfigFix(text, candidate, baseUrlValue, opts);
+      if (!verification.ok) {
+        return {
+          changed: false,
+          verified: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          text: rawText,
+          error: `Closed-loop verification rejected fix: ${verification.reason}`
+        };
+      }
+      return {
+        changed: true,
+        verified: true,
+        removedBaseUrl: baseUrlValue,
+        rebasedPaths,
+        text: (hasBom ? "\uFEFF" : "") + candidate,
+        error: null
+      };
+    }
+    function readInheritedOptions(tsconfigPath, leafJson) {
+      const ext = leafJson && leafJson.extends;
+      const extList = Array.isArray(ext) ? ext : ext != null ? [ext] : [];
+      let inherited = {};
+      for (const e of extList) {
+        if (typeof e === "string" && (e.startsWith("./") || e.startsWith("../") || e.startsWith("/"))) {
+          let resolved = path2.resolve(path2.dirname(tsconfigPath), e);
+          if (!/\.json$/i.test(resolved)) resolved += ".json";
+          if (fs2.existsSync(resolved)) {
+            const parent = readTsconfig(resolved);
+            if (!parent.parseError) inherited = Object.assign({}, inherited, parent.options);
+          }
+        }
+      }
+      return inherited;
+    }
+    function fixTsconfigFile(tsconfigPath, opts = {}) {
+      let raw;
+      try {
+        raw = fs2.readFileSync(tsconfigPath, "utf8");
+      } catch (e) {
+        return {
+          path: tsconfigPath,
+          changed: false,
+          verified: false,
+          wrote: false,
+          removedBaseUrl: null,
+          rebasedPaths: [],
+          error: `Could not read ${tsconfigPath}: ${e.message}`
+        };
+      }
+      let inheritedOptions = {};
+      try {
+        const leafJson = parseJsonc(raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw);
+        inheritedOptions = readInheritedOptions(tsconfigPath, leafJson);
+      } catch (_) {
+      }
+      const res = fixTsconfigText(raw, Object.assign({}, opts, { inheritedOptions }));
+      let wrote = false;
+      if (res.changed && res.verified && opts.write !== false) {
+        fs2.writeFileSync(tsconfigPath, res.text, "utf8");
+        wrote = true;
+      }
+      return Object.assign({ path: tsconfigPath, wrote }, res);
+    }
     module2.exports = {
       REMOVED_OPTIONS,
       ADVISORY_RULES,
@@ -2993,6 +3532,11 @@ var require_tsconfig = __commonJS({
       stripComments,
       removeTrailingCommas,
       parseJsonc,
+      parseJsoncAst,
+      rebasePathEntry,
+      verifyTsconfigFix,
+      fixTsconfigText,
+      fixTsconfigFile,
       locateKey,
       findTsconfig,
       readTsconfig,
@@ -3001,6 +3545,611 @@ var require_tsconfig = __commonJS({
       HELP_URI,
       TS71_HELP,
       DECORATORS_URI
+    };
+  }
+});
+
+// src/probe.js
+var require_probe = __commonJS({
+  "src/probe.js"(exports2, module2) {
+    "use strict";
+    var cp = require("node:child_process");
+    var fs2 = require("node:fs");
+    var { createRequire } = require("node:module");
+    var path2 = require("node:path");
+    var semver = require_semver2();
+    var { findTsconfig } = require_tsconfig();
+    var DEFAULT_TIMEOUT_MS = 6e4;
+    var VERSION_TIMEOUT_MS = 5e3;
+    function isTs7Semver(v) {
+      if (!v || !semver.valid(v)) return false;
+      return semver.satisfies(v, ">=7.0.0", { includePrerelease: true }) || semver.major(v) >= 7;
+    }
+    function toPosix(p) {
+      return String(p).split(path2.sep).join("/");
+    }
+    function normalizeDiagFile(file, baseDir) {
+      if (!file) return null;
+      const trimmed = String(file).trim();
+      if (!trimmed) return null;
+      if (baseDir) {
+        const abs = path2.isAbsolute(trimmed) ? trimmed : path2.resolve(baseDir, trimmed);
+        const rel = path2.relative(baseDir, abs);
+        if (rel && !rel.startsWith("..") && !path2.isAbsolute(rel)) {
+          return toPosix(rel);
+        }
+      }
+      return toPosix(trimmed);
+    }
+    function parseDiagnosticLine(rawLine, baseDir) {
+      const line = rawLine.trimEnd();
+      if (!line) return null;
+      const tagRe = /(error|warning|message) TS(\d+):/;
+      const tagMatch = tagRe.exec(line);
+      if (!tagMatch) return null;
+      const category = tagMatch[1];
+      const code = `TS${tagMatch[2]}`;
+      const message = line.slice(tagMatch.index + tagMatch[0].length).trim();
+      const prefix = line.slice(0, tagMatch.index).trimEnd();
+      if (!prefix) {
+        return { file: null, line: 1, column: 1, category, code, message };
+      }
+      if (prefix.endsWith("):")) {
+        const open = prefix.lastIndexOf("(");
+        if (open > 0) {
+          const coords = prefix.slice(open + 1, -2).split(",");
+          if (coords.length === 2 && /^\d+$/.test(coords[0]) && /^\d+$/.test(coords[1])) {
+            return {
+              file: normalizeDiagFile(prefix.slice(0, open), baseDir),
+              line: Number(coords[0]),
+              column: Number(coords[1]),
+              category,
+              code,
+              message
+            };
+          }
+        }
+      }
+      if (prefix.endsWith("-")) {
+        const loc = prefix.slice(0, -1).trimEnd();
+        const lastColon = loc.lastIndexOf(":");
+        const prevColon = lastColon > 0 ? loc.lastIndexOf(":", lastColon - 1) : -1;
+        if (prevColon > 0) {
+          const ln = loc.slice(prevColon + 1, lastColon);
+          const col = loc.slice(lastColon + 1);
+          if (/^\d+$/.test(ln) && /^\d+$/.test(col)) {
+            return {
+              file: normalizeDiagFile(loc.slice(0, prevColon), baseDir),
+              line: Number(ln),
+              column: Number(col),
+              category,
+              code,
+              message
+            };
+          }
+        }
+      }
+      return null;
+    }
+    function parseTscDiagnostics(output, baseDir) {
+      if (!output) return [];
+      const diagnostics = [];
+      const lines = String(output).split(/\r?\n/);
+      for (const rawLine of lines) {
+        const parsed = parseDiagnosticLine(rawLine, baseDir);
+        if (parsed) diagnostics.push(parsed);
+      }
+      return diagnostics;
+    }
+    function diagnosticFingerprint(d) {
+      return `${d.file || ""}|${d.line || 0}|${d.column || 0}|${d.category || "error"}|${d.code || ""}|${d.message || ""}`;
+    }
+    function diffDiagnostics(baseline, target) {
+      const baseCounts = /* @__PURE__ */ new Map();
+      for (const d of baseline || []) {
+        const fp = diagnosticFingerprint(d);
+        baseCounts.set(fp, (baseCounts.get(fp) || 0) + 1);
+      }
+      const added = [];
+      const unchanged = [];
+      for (const d of target || []) {
+        const fp = diagnosticFingerprint(d);
+        const n = baseCounts.get(fp) || 0;
+        if (n > 0) {
+          baseCounts.set(fp, n - 1);
+          unchanged.push(d);
+        } else {
+          added.push(d);
+        }
+      }
+      const targetCounts = /* @__PURE__ */ new Map();
+      for (const d of target || []) {
+        const fp = diagnosticFingerprint(d);
+        targetCounts.set(fp, (targetCounts.get(fp) || 0) + 1);
+      }
+      const resolved = [];
+      for (const d of baseline || []) {
+        const fp = diagnosticFingerprint(d);
+        const n = targetCounts.get(fp) || 0;
+        if (n > 0) {
+          targetCounts.set(fp, n - 1);
+        } else {
+          resolved.push(d);
+        }
+      }
+      return { added, resolved, unchanged };
+    }
+    function isJsScript(filePath) {
+      return /\.(?:[cm]?js)$/i.test(String(filePath || ""));
+    }
+    function resolveWindowsCmdShim(cmdPath) {
+      try {
+        const text = fs2.readFileSync(cmdPath, "utf8");
+        const marker = "%dp0%\\";
+        let idx = text.indexOf(marker);
+        while (idx !== -1) {
+          const start = idx + marker.length;
+          let end = start;
+          while (end < text.length && !/[\r\n"\s]/.test(text[end])) end++;
+          const rel = text.slice(start, end);
+          if (/\.(?:[cm]?js|exe)$/i.test(rel)) {
+            const target = path2.resolve(path2.dirname(cmdPath), rel);
+            if (fs2.existsSync(target)) return target;
+          }
+          idx = text.indexOf(marker, end);
+        }
+      } catch (_) {
+      }
+      return null;
+    }
+    function spawnCommand(command, args, opts = {}) {
+      const spawnOpts = {
+        cwd: opts.cwd,
+        encoding: "utf8",
+        timeout: opts.timeoutMs || DEFAULT_TIMEOUT_MS,
+        windowsHide: true,
+        shell: false
+      };
+      let target = command;
+      if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(target)) {
+        const unwrapped = resolveWindowsCmdShim(target);
+        if (unwrapped) target = unwrapped;
+      }
+      if (isJsScript(target)) {
+        return cp.spawnSync(process.execPath, [target, ...args], spawnOpts);
+      }
+      return cp.spawnSync(target, args, spawnOpts);
+    }
+    function probeBinaryVersion(command, cwd) {
+      const run = spawnCommand(command, ["--version"], { cwd, timeoutMs: VERSION_TIMEOUT_MS });
+      if (run.error) return { ok: false, version: null, error: run.error.message };
+      const text = `${run.stdout || ""}
+${run.stderr || ""}`.trim();
+      const m = text.match(/Version\s+([0-9]+\.[0-9]+\.[0-9]+[^\s,]*)/i) || text.match(/\b([0-9]+\.[0-9]+\.[0-9]+[^\s,]*)\b/);
+      return {
+        ok: run.status === 0,
+        version: m ? m[1] : null,
+        raw: text,
+        error: run.status === 0 ? null : text || `exit code ${run.status}`
+      };
+    }
+    function readInstalledPkg(pkgDir) {
+      try {
+        const p = path2.join(pkgDir, "package.json");
+        if (!fs2.existsSync(p)) return null;
+        const doc = JSON.parse(fs2.readFileSync(p, "utf8"));
+        return doc && typeof doc === "object" ? doc : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    function resolveBinFromPkg(pkgDir, pkg, preferredNames) {
+      if (!pkg || !pkg.bin) return null;
+      let rel = null;
+      if (typeof pkg.bin === "string") {
+        rel = pkg.bin;
+      } else if (typeof pkg.bin === "object") {
+        for (const name of preferredNames) {
+          if (typeof pkg.bin[name] === "string") {
+            rel = pkg.bin[name];
+            break;
+          }
+        }
+      }
+      if (!rel) return null;
+      const full = path2.resolve(pkgDir, rel);
+      return fs2.existsSync(full) ? full : null;
+    }
+    function localBinCandidates(dir, binName) {
+      const binDir = path2.join(dir, "node_modules", ".bin");
+      const names = process.platform === "win32" ? [`${binName}.cmd`, `${binName}.exe`, binName] : [binName];
+      return names.map((n) => path2.join(binDir, n)).filter((p) => fs2.existsSync(p));
+    }
+    function isRunnableSyncModule(mod) {
+      if (!mod || typeof mod !== "object") return false;
+      if (typeof mod.checkProject === "function") return true;
+      return typeof mod.createProgram === "function" && typeof mod.getPreEmitDiagnostics === "function" && typeof mod.readConfigFile === "function" && typeof mod.parseJsonConfigFileContent === "function";
+    }
+    function uniqueDirs(dir, root) {
+      const out = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const d of [dir, root]) {
+        if (!d) continue;
+        const abs = path2.resolve(d);
+        if (!seen.has(abs)) {
+          seen.add(abs);
+          out.push(abs);
+        }
+      }
+      return out;
+    }
+    function detectProbeRuntime(dir, opts = {}) {
+      const dirs = uniqueDirs(dir, opts.root);
+      if (opts.probeModule) {
+        if (isRunnableSyncModule(opts.probeModule)) {
+          return {
+            available: true,
+            kind: "typescript-sync",
+            mod: opts.probeModule,
+            source: "injected",
+            version: opts.probeModule.version || null
+          };
+        }
+        return {
+          available: false,
+          explicit: true,
+          error: "Provided probeModule does not expose a runnable typescript/sync zero-emit API."
+        };
+      }
+      if (opts.probeBin) {
+        const binPath = String(opts.probeBin).trim();
+        const isPathLike = binPath.includes("/") || binPath.includes("\\") || binPath.startsWith(".");
+        const resolved = isPathLike ? path2.resolve(dir || process.cwd(), binPath) : binPath;
+        if (isPathLike && !fs2.existsSync(resolved)) {
+          return {
+            available: false,
+            explicit: true,
+            error: `Configured probe binary not found: ${resolved}`
+          };
+        }
+        const ver = probeBinaryVersion(resolved, dir);
+        if (!ver.ok && ver.error) {
+          return {
+            available: false,
+            explicit: true,
+            error: `Could not execute probe binary "${resolved}": ${ver.error}`
+          };
+        }
+        return {
+          available: true,
+          kind: "binary",
+          name: path2.basename(resolved),
+          command: resolved,
+          version: ver.version
+        };
+      }
+      if (opts.disableSyncApi !== true) {
+        for (const d of dirs) {
+          try {
+            const localReq = createRequire(path2.join(d, "package.json"));
+            const resolved = localReq.resolve("typescript/sync");
+            const mod = localReq(resolved);
+            if (isRunnableSyncModule(mod)) {
+              const tsPkg = readInstalledPkg(path2.join(d, "node_modules", "typescript"));
+              return {
+                available: true,
+                kind: "typescript-sync",
+                mod,
+                source: resolved,
+                version: mod.version || tsPkg && tsPkg.version || null
+              };
+            }
+          } catch (_) {
+          }
+        }
+      }
+      for (const d of dirs) {
+        const bins = localBinCandidates(d, "tsgo");
+        if (bins.length > 0) {
+          const ver = probeBinaryVersion(bins[0], d);
+          if (ver.ok) {
+            return { available: true, kind: "binary", name: "tsgo", command: bins[0], version: ver.version };
+          }
+        }
+        const previewDir = path2.join(d, "node_modules", "@typescript", "native-preview");
+        const previewPkg = readInstalledPkg(previewDir);
+        const previewBin = resolveBinFromPkg(previewDir, previewPkg, ["tsgo"]);
+        if (previewBin) {
+          const ver = probeBinaryVersion(previewBin, d);
+          if (ver.ok) {
+            return {
+              available: true,
+              kind: "binary",
+              name: "tsgo",
+              command: previewBin,
+              version: ver.version || previewPkg && previewPkg.version || null
+            };
+          }
+        }
+      }
+      for (const d of dirs) {
+        const candidates = [
+          path2.join(d, "node_modules", "typescript"),
+          path2.join(d, "node_modules", "@typescript", "native")
+        ];
+        for (const pkgDir of candidates) {
+          const pkg = readInstalledPkg(pkgDir);
+          if (!pkg || pkg.name !== "typescript" || !isTs7Semver(pkg.version)) continue;
+          const bin = resolveBinFromPkg(pkgDir, pkg, ["tsc", "tsgo"]);
+          if (bin) {
+            return {
+              available: true,
+              kind: "binary",
+              name: path2.basename(bin),
+              command: bin,
+              version: pkg.version
+            };
+          }
+        }
+      }
+      if (opts.searchPath !== false) {
+        const tsgoVer = probeBinaryVersion("tsgo", dir);
+        if (tsgoVer.ok) {
+          return { available: true, kind: "binary", name: "tsgo", command: "tsgo", version: tsgoVer.version };
+        }
+        const tscVer = probeBinaryVersion("tsc", dir);
+        if (tscVer.ok && isTs7Semver(tscVer.version)) {
+          return { available: true, kind: "binary", name: "tsc", command: "tsc", version: tscVer.version };
+        }
+      }
+      return {
+        available: false,
+        explicit: false,
+        error: "Native TypeScript 7 compiler (typescript/sync, tsgo, or typescript >= 7.0) not found. Install @typescript/native-preview or typescript@^7.1.1-rc, or pass --probe-bin <path>."
+      };
+    }
+    function detectBaselineRuntime(dir, opts = {}) {
+      if (opts.baselineBin) {
+        const binPath = String(opts.baselineBin).trim();
+        const isPathLike = binPath.includes("/") || binPath.includes("\\") || binPath.startsWith(".");
+        const resolved = isPathLike ? path2.resolve(dir || process.cwd(), binPath) : binPath;
+        if (isPathLike && !fs2.existsSync(resolved)) return null;
+        const ver = probeBinaryVersion(resolved, dir);
+        return ver.ok ? { kind: "binary", name: path2.basename(resolved), command: resolved, version: ver.version } : null;
+      }
+      const dirs = uniqueDirs(dir, opts.root);
+      for (const d of dirs) {
+        const tsDir = path2.join(d, "node_modules", "typescript");
+        const pkg = readInstalledPkg(tsDir);
+        if (pkg && pkg.version && semver.valid(pkg.version) && !isTs7Semver(pkg.version)) {
+          const bin = resolveBinFromPkg(tsDir, pkg, ["tsc"]);
+          if (bin) {
+            return { kind: "binary", name: "tsc", command: bin, version: pkg.version };
+          }
+        }
+        const shimDir = path2.join(d, "node_modules", "@typescript", "typescript6");
+        const shimPkg = readInstalledPkg(shimDir);
+        if (shimPkg) {
+          const bin = resolveBinFromPkg(shimDir, shimPkg, ["tsc"]);
+          if (bin) {
+            return { kind: "binary", name: "tsc", command: bin, version: shimPkg.version || null };
+          }
+        }
+      }
+      return null;
+    }
+    function diagCategoryName(cat) {
+      if (typeof cat === "string") return cat.toLowerCase();
+      if (cat === 0) return "warning";
+      if (cat === 1) return "error";
+      return "message";
+    }
+    function flattenSyncMessage(mod, messageText) {
+      if (typeof messageText === "string") return messageText;
+      if (typeof mod.flattenDiagnosticMessageText === "function") {
+        return mod.flattenDiagnosticMessageText(messageText, "\n");
+      }
+      if (messageText && typeof messageText.messageText === "string") return messageText.messageText;
+      return String(messageText || "");
+    }
+    function normalizeSyncDiagnostic(mod, d, baseDir) {
+      let file = null;
+      let line = 1;
+      let column = 1;
+      if (d && d.file && typeof d.file.fileName === "string") {
+        file = normalizeDiagFile(d.file.fileName, baseDir);
+        if (typeof d.start === "number" && typeof d.file.getLineAndCharacterOfPosition === "function") {
+          const lc = d.file.getLineAndCharacterOfPosition(d.start);
+          line = lc.line + 1;
+          column = lc.character + 1;
+        }
+      } else if (d && typeof d.file === "string") {
+        file = normalizeDiagFile(d.file, baseDir);
+        if (typeof d.line === "number") line = d.line;
+        if (typeof d.column === "number") column = d.column;
+      }
+      const codeVal = typeof d.code === "string" && d.code.startsWith("TS") ? d.code : `TS${d.code}`;
+      return {
+        file,
+        line,
+        column,
+        category: diagCategoryName(d.category),
+        code: codeVal,
+        message: flattenSyncMessage(mod, d.messageText != null ? d.messageText : d.message).trim()
+      };
+    }
+    function runCompilerProbe(runtime, tsconfigPath, opts = {}) {
+      const baseDir = path2.dirname(tsconfigPath);
+      if (runtime.kind === "typescript-sync") {
+        const mod = runtime.mod;
+        try {
+          let rawDiags;
+          if (typeof mod.checkProject === "function") {
+            const res = mod.checkProject(tsconfigPath, { noEmit: true });
+            rawDiags = Array.isArray(res) ? res : res && res.diagnostics || [];
+          } else {
+            const readRes = mod.readConfigFile(tsconfigPath, (p) => fs2.readFileSync(p, "utf8"));
+            if (readRes && readRes.error) {
+              rawDiags = [readRes.error];
+            } else {
+              const parsed = mod.parseJsonConfigFileContent(
+                readRes.config,
+                mod.sys || {
+                  useCaseSensitiveFileNames: process.platform !== "win32",
+                  readDirectory: () => [],
+                  fileExists: (p) => fs2.existsSync(p),
+                  readFile: (p) => fs2.readFileSync(p, "utf8")
+                },
+                baseDir
+              );
+              const program = mod.createProgram({
+                rootNames: parsed.fileNames || [],
+                options: Object.assign({}, parsed.options || {}, { noEmit: true })
+              });
+              rawDiags = (parsed.errors || []).concat(mod.getPreEmitDiagnostics(program) || []);
+            }
+          }
+          const diagnostics2 = rawDiags.map((d) => normalizeSyncDiagnostic(mod, d, baseDir));
+          const hasError = diagnostics2.some((d) => d.category === "error");
+          return {
+            ok: !hasError,
+            exitCode: hasError ? 1 : 0,
+            diagnostics: diagnostics2,
+            version: runtime.version || null,
+            error: null
+          };
+        } catch (e) {
+          return {
+            ok: false,
+            exitCode: 2,
+            diagnostics: [],
+            version: runtime.version || null,
+            error: `typescript/sync probe failed: ${e.message}`
+          };
+        }
+      }
+      const args = ["--noEmit", "--pretty", "false", "-p", tsconfigPath];
+      const run = spawnCommand(runtime.command, args, {
+        cwd: baseDir,
+        timeoutMs: opts.timeoutMs || DEFAULT_TIMEOUT_MS
+      });
+      if (run.error) {
+        return {
+          ok: false,
+          exitCode: null,
+          diagnostics: [],
+          version: runtime.version || null,
+          error: `Failed to spawn ${runtime.command}: ${run.error.message}`
+        };
+      }
+      const combined = `${run.stdout || ""}
+${run.stderr || ""}`;
+      const diagnostics = parseTscDiagnostics(combined, baseDir);
+      return {
+        ok: run.status === 0,
+        exitCode: run.status,
+        diagnostics,
+        version: runtime.version || null,
+        error: run.status !== 0 && diagnostics.length === 0 ? combined.trim() || `${runtime.command} exited with status ${run.status}` : null
+      };
+    }
+    function probeProject(dir, opts = {}) {
+      const tsconfigPath = opts.tsconfigPath || findTsconfig(dir);
+      if (!tsconfigPath || !fs2.existsSync(tsconfigPath)) {
+        return {
+          requested: true,
+          ran: false,
+          available: false,
+          explicitError: false,
+          engine: null,
+          command: null,
+          version: null,
+          exitCode: null,
+          deltaMode: null,
+          diagnostics: [],
+          deltaDiagnostics: [],
+          resolvedDiagnostics: [],
+          unchangedCount: 0,
+          baseline: { ran: false, version: null, diagnosticCount: 0 },
+          error: "No tsconfig.json found to probe."
+        };
+      }
+      const runtime = detectProbeRuntime(dir, opts);
+      if (!runtime.available) {
+        return {
+          requested: true,
+          ran: false,
+          available: false,
+          explicitError: !!runtime.explicit,
+          engine: null,
+          command: null,
+          version: null,
+          exitCode: null,
+          deltaMode: null,
+          diagnostics: [],
+          deltaDiagnostics: [],
+          resolvedDiagnostics: [],
+          unchangedCount: 0,
+          baseline: { ran: false, version: null, diagnosticCount: 0 },
+          error: runtime.error
+        };
+      }
+      const targetRun = runCompilerProbe(runtime, tsconfigPath, opts);
+      const baselineRuntime = opts.noBaseline ? null : detectBaselineRuntime(dir, opts);
+      const sameCommand = baselineRuntime && runtime.command && path2.resolve(baselineRuntime.command) === path2.resolve(runtime.command);
+      if (baselineRuntime && !sameCommand) {
+        const baseRun = runCompilerProbe(baselineRuntime, tsconfigPath, opts);
+        if (!baseRun.error) {
+          const diff = diffDiagnostics(baseRun.diagnostics, targetRun.diagnostics);
+          return {
+            requested: true,
+            ran: true,
+            available: true,
+            explicitError: false,
+            engine: runtime.kind,
+            command: runtime.command || runtime.source,
+            version: runtime.version || targetRun.version,
+            exitCode: targetRun.exitCode,
+            deltaMode: "differential",
+            diagnostics: targetRun.diagnostics,
+            deltaDiagnostics: diff.added,
+            resolvedDiagnostics: diff.resolved,
+            unchangedCount: diff.unchanged.length,
+            baseline: {
+              ran: true,
+              version: baselineRuntime.version || baseRun.version,
+              diagnosticCount: baseRun.diagnostics.length
+            },
+            error: targetRun.error
+          };
+        }
+      }
+      return {
+        requested: true,
+        ran: true,
+        available: true,
+        explicitError: false,
+        engine: runtime.kind,
+        command: runtime.command || runtime.source,
+        version: runtime.version || targetRun.version,
+        exitCode: targetRun.exitCode,
+        deltaMode: "target-only",
+        diagnostics: targetRun.diagnostics,
+        deltaDiagnostics: targetRun.diagnostics,
+        resolvedDiagnostics: [],
+        unchangedCount: 0,
+        baseline: { ran: false, version: null, diagnosticCount: 0 },
+        error: targetRun.error
+      };
+    }
+    module2.exports = {
+      parseTscDiagnostics,
+      diagnosticFingerprint,
+      diffDiagnostics,
+      detectProbeRuntime,
+      detectBaselineRuntime,
+      runCompilerProbe,
+      probeProject
     };
   }
 });
@@ -3014,6 +4163,7 @@ var require_core = __commonJS({
     var semver = require_semver2();
     var dbDoc = require_db();
     var tsconfig = require_tsconfig();
+    var probe = require_probe();
     function normalizeDb(doc) {
       if (doc && typeof doc === "object" && doc.packages && typeof doc.packages === "object") {
         return { packages: doc.packages, generatedAt: doc.generatedAt || null };
@@ -3640,9 +4790,12 @@ var require_core = __commonJS({
       const activeDep = result.conflicts.filter((c) => sev(c) === "conflict").length;
       const activeTsconfig = tsFindings.filter((f) => f.severity === "conflict").length;
       const activePeer = peers.filter((p) => p.severity === "conflict").length;
-      result.activeConflictCount = activeDep + activeTsconfig + activePeer;
+      const probeDelta = result.probe && result.probe.ran && result.probe.deltaDiagnostics || [];
+      const activeProbe = probeDelta.filter((d) => d.category === "error").length;
+      result.probeDeltaCount = probeDelta.length;
+      result.activeConflictCount = activeDep + activeTsconfig + activePeer + activeProbe;
       result.hasActiveConflict = result.activeConflictCount > 0;
-      result.warningCount = result.conflicts.filter((c) => sev(c) === "warning").length + tsFindings.filter((f) => f.severity === "warning").length + peers.filter((p) => p.severity === "warning").length;
+      result.warningCount = result.conflicts.filter((c) => sev(c) === "warning").length + tsFindings.filter((f) => f.severity === "warning").length + peers.filter((p) => p.severity === "warning").length + probeDelta.filter((d) => d.category === "warning").length;
       result.peerFindingCount = peers.length;
       result.noticeCount = (result.notices || []).length;
       result.advisoryCount = (result.risks || []).length;
@@ -3686,6 +4839,18 @@ var require_core = __commonJS({
           unresolvedExtends: ts.unresolvedExtends
         };
         result.risks = ts.advisories || [];
+      }
+      if (opts.probe) {
+        result.probe = probe.probeProject(dir, {
+          root: opts.root,
+          tsconfigPath: result.tsconfig && result.tsconfig.absPath ? result.tsconfig.absPath : void 0,
+          probeBin: opts.probeBin,
+          baselineBin: opts.baselineBin,
+          probeModule: opts.probeModule,
+          searchPath: opts.probeSearchPath,
+          noBaseline: opts.probeNoBaseline,
+          timeoutMs: opts.probeTimeoutMs
+        });
       }
       return finalize(result);
     }
@@ -3744,7 +4909,7 @@ var require_core = __commonJS({
       const summary = {
         packagesScanned: results.length,
         packagesWithConflicts: results.filter(
-          (r) => r.conflicts && r.conflicts.length > 0 || tsFindings(r).length > 0 || r.peerFindings && r.peerFindings.length > 0
+          (r) => r.conflicts && r.conflicts.length > 0 || tsFindings(r).length > 0 || r.peerFindings && r.peerFindings.length > 0 || r.probeDeltaCount && r.probeDeltaCount > 0
         ).length,
         activeConflictPackages: results.filter((r) => r.hasActiveConflict).length,
         totalConflicts: results.reduce((n, r) => n + (r.conflicts ? r.conflicts.length : 0), 0),
@@ -3753,6 +4918,7 @@ var require_core = __commonJS({
           (n, r) => n + (r.peerFindings && r.peerFindings.length || 0),
           0
         ),
+        totalProbeDelta: results.reduce((n, r) => n + (r.probeDeltaCount || 0), 0),
         peerScanRan: results.some((r) => r.peerScan && r.peerScan.ran),
         undeterminedPackages: results.filter((r) => r.typescript && r.typescript.undetermined).length,
         totalAdvisories: results.reduce((n, r) => n + (r.risks && r.risks.length || 0), 0),
@@ -3779,6 +4945,10 @@ var require_core = __commonJS({
       SHIM_PACKAGE,
       STALE_DB_DAYS,
       tsconfig,
+      probe,
+      probeProject: probe.probeProject,
+      fixTsconfigText: tsconfig.fixTsconfigText,
+      fixTsconfigFile: tsconfig.fixTsconfigFile,
       analyze,
       analyzeDir,
       analyzeMany,
@@ -3907,9 +5077,14 @@ var require_report = __commonJS({
       const peers = result.peerFindings || [];
       const peerScan = result.peerScan || null;
       const peerNotRun = !!(peerScan && !peerScan.disabled && !peerScan.ran);
-      const nothing = result.conflicts.length === 0 && tsFindings.length === 0 && risks.length === 0 && notices.length === 0 && peers.length === 0;
+      const probeRes = result.probe || null;
+      const probeDelta = probeRes && probeRes.ran && probeRes.deltaDiagnostics || [];
+      const nothing = result.conflicts.length === 0 && tsFindings.length === 0 && risks.length === 0 && notices.length === 0 && peers.length === 0 && !probeRes && !result.tsconfigFix;
       if (result.tsconfig && result.tsconfig.parseError) {
         lines.push("  " + c.yellow(`tsconfig.json: could not parse (${result.tsconfig.parseError})`));
+      }
+      if (result.tsconfigFix) {
+        appendTsconfigFix(lines, result.tsconfigFix, c);
       }
       if (nothing) {
         lines.push("");
@@ -3996,12 +5171,43 @@ var require_report = __commonJS({
           lines.push("    " + c.dim(`Fix: ${r.fix}`));
         }
       }
+      if (probeRes) {
+        lines.push("");
+        if (!probeRes.ran) {
+          lines.push(c.bold("  [tsgo probe]"));
+          lines.push("  " + c.yellow(`not run (unavailable): ${probeRes.error}`));
+        } else {
+          const engineLabel = probeRes.version ? `${probeRes.engine} ${probeRes.version}` : probeRes.engine;
+          const modeLabel = probeRes.deltaMode === "differential" && probeRes.baseline && probeRes.baseline.version ? `differential vs tsc ${probeRes.baseline.version}` : probeRes.deltaMode || "target-only";
+          lines.push(c.bold("  [tsgo probe]") + c.dim(`  (${engineLabel}, ${modeLabel})`));
+          if (probeRes.error) {
+            lines.push("  " + c.yellow(`probe warning: ${probeRes.error}`));
+          } else if (probeDelta.length === 0) {
+            lines.push("  " + c.green("OK: 0 new TS 7.x delta diagnostics (zero-emit check passed)."));
+          } else {
+            for (const d of probeDelta) {
+              const loc = d.file ? `${d.file}:${d.line}:${d.column}` : "tsconfig.json";
+              const tag = d.category === "error" ? "CONFLICT" : "WARNING";
+              const msg = `${tag}: ${d.code} (${loc}) - ${d.message}`;
+              lines.push("  " + (d.category === "error" ? c.red(msg) : c.yellow(msg)));
+            }
+          }
+        }
+      }
       lines.push("");
       const parts = [];
       if (result.activeConflictCount > 0) parts.push(`${result.activeConflictCount} conflict(s)`);
       if (result.warningCount > 0) parts.push(`${result.warningCount} warning(s)`);
       if (result.noticeCount > 0) parts.push(`${result.noticeCount} notice(s)`);
       if (result.advisoryCount > 0) parts.push(`${result.advisoryCount} advisory(ies)`);
+      if (parts.length === 0) {
+        lines.push(
+          ts.undetermined ? c.yellow("  \u2713 No TypeScript 7.0 / tsgo readiness issues found in what could be checked.") : c.green("  \u2713 No TypeScript 7.0 / tsgo readiness issues found.")
+        );
+        appendStaleDb(lines, result, c);
+        appendIgnored(lines, result, c);
+        return lines;
+      }
       const summary = `  ${parts.join(" \xB7 ")}`;
       const peerWarnings = peers.filter((p) => p.severity === "warning").length;
       if (result.hasActiveConflict) {
@@ -4032,6 +5238,27 @@ var require_report = __commonJS({
       appendStaleDb(lines, result, c);
       appendIgnored(lines, result, c);
       return lines;
+    }
+    function appendTsconfigFix(lines, fix, c) {
+      lines.push("");
+      lines.push(c.bold("  [tsconfig fix]"));
+      if (!fix.verified && fix.error) {
+        lines.push("  " + c.red(`REJECTED (${fix.path}): ${fix.error}`));
+        return;
+      }
+      if (!fix.changed) {
+        lines.push("  " + c.dim(`unchanged (${fix.path}): ${fix.reason || "no changes needed"}`));
+        return;
+      }
+      const action = fix.dryRun ? "dry-run verified" : "fixed and verified";
+      lines.push(
+        "  " + c.green(
+          `${action} (${fix.path}): removed baseUrl "${fix.removedBaseUrl}", rebased ${fix.rebasedPaths.length} path target(s)`
+        )
+      );
+      for (const p of fix.rebasedPaths) {
+        lines.push("    " + c.dim(`${p.alias}: "${p.from}" -> "${p.to}"`));
+      }
     }
     function appendStaleDb(lines, result, c) {
       if (result.dbStale && result.dbStale.stale) {
@@ -4082,6 +5309,13 @@ var require_report = __commonJS({
           for (const p of (r.peerFindings || []).filter((x) => x.severity === "conflict")) {
             lines.push("      " + c.red(peerText2(p)));
           }
+          const probeErrors = (r.probe && r.probe.ran && r.probe.deltaDiagnostics || []).filter(
+            (d) => d.category === "error"
+          );
+          for (const d of probeErrors) {
+            const loc = d.file ? `${d.file}:${d.line}:${d.column}` : "tsconfig.json";
+            lines.push("      " + c.red(`CONFLICT: ${d.code} (${loc}) - ${d.message}`));
+          }
           for (const n of notices) lines.push("      " + c.green(noticeText(n)));
         } else if (r.warningCount > 0) {
           lines.push("  " + c.yellow(`\u25CB ${rel}`) + c.dim(`  (typescript ${tsLabelOf(r)})`) + shimNote);
@@ -4129,7 +5363,7 @@ var require_report = __commonJS({
     function jsonReport2(result) {
       const tsFindings = result.tsconfig && result.tsconfig.findings || [];
       const risks = result.risks || [];
-      return {
+      const doc = {
         tool: "ts7-compat-guard",
         ts7: result.ts7,
         typescript: result.typescript,
@@ -4207,6 +5441,9 @@ var require_report = __commonJS({
         })),
         ignored: (result.ignored || []).map((i) => i.pkg)
       };
+      if (result.tsconfigFix) doc.tsconfigFix = result.tsconfigFix;
+      if (result.probe) doc.probe = result.probe;
+      return doc;
     }
     function jsonReportMany2(agg, opts = {}) {
       const path2 = require("node:path");
@@ -4427,6 +5664,31 @@ var require_sarif = __commonJS({
             message: { text: `${a.title}. ${a.reason} Fix: ${a.fix}` },
             locations: [location(tsUri, a.line, a.column)],
             partialFingerprints: { ts7CompatGuard: `${tsUri}::risk::${a.id}` }
+          });
+        }
+        const probeDelta = r.probe && r.probe.ran && r.probe.deltaDiagnostics || [];
+        for (const d of probeDelta) {
+          const ruleId = `ts7-compat/probe/${d.code || "TS"}`;
+          const diagUri = d.file ? toPosix(path2.relative(root, path2.resolve(r.dir || root, d.file))) : tsUri;
+          ensureRule({
+            id: ruleId,
+            name: `TS7Probe_${sanitize(d.code || "TS")}`,
+            shortDescription: { text: `TypeScript 7.x probe delta diagnostic ${d.code}` },
+            fullDescription: {
+              text: "Zero-emit TypeScript 7.x compiler probe reported a diagnostic not present in baseline."
+            },
+            helpUri: DEP_HELP,
+            defaultConfiguration: { level: "error" },
+            properties: { tags: ["typescript", "typescript-7", "tsgo", "probe"] }
+          });
+          sarifResults.push({
+            ruleId,
+            level: d.category === "error" ? "error" : d.category === "warning" ? "warning" : "note",
+            message: { text: `${d.code}: ${d.message}` },
+            locations: [location(diagUri, d.line, d.column)],
+            partialFingerprints: {
+              ts7CompatGuard: `${diagUri}::probe::${d.code}::${d.line}:${d.column}`
+            }
           });
         }
       }
@@ -4725,7 +5987,7 @@ function writeSarif(results, root, version, file) {
   }
 }
 function safeVersion() {
-  if (true) return "3.5.0";
+  if (true) return "3.6.0";
   try {
     const fs2 = require("node:fs");
     const path2 = require("node:path");

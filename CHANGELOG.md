@@ -4,6 +4,40 @@ All notable changes to `ts7-compat-guard` are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [3.6.0] - 2026-12-20
+
+Adds the verified JSONC-preserving `--fix-tsconfig` codemod and opt-in
+zero-emit native `--probe` delta diagnostics.
+
+### Added
+- **Verified JSONC-preserving `--fix-tsconfig` (`src/tsconfig.js`, `src/cli.js`, `src/report.js`)**:
+  added `parseJsoncAst`, `rebasePathEntry`, `fixTsconfigText`, `fixTsconfigFile`,
+  and `verifyTsconfigFix`. Removes deprecated `compilerOptions.baseUrl` and
+  rebases `compilerOptions.paths` entries relative to `tsconfig.json` using
+  span-level edits that preserve JSONC comments, trailing commas, formatting,
+  and UTF-8 BOMs. Every edit passes a closed-loop verification gate (JSONC
+  re-parse, `evaluateTsconfig` re-scan clearing `base-url` with zero new
+  findings, canonical path resolution parity, and collateral-edit check) before
+  writing or reporting under `--dry-run`. Refuses unsafe cases (duplicate keys,
+  non-string `baseUrl`, inherited `paths` with local `baseUrl`) without
+  modifying disk.
+- **Opt-in zero-emit native `--probe` (`src/probe.js`, `src/core.js`, `scripts/tsc-probe.js`, `src/cli.js`, `src/report.js`, `src/sarif.js`)**:
+  added `probeProject`, `detectProbeRuntime`, `detectBaselineRuntime`,
+  `runCompilerProbe`, `parseTscDiagnostics`, and `diffDiagnostics` (exported via
+  `ts7-compat-guard/probe`). Discovers `typescript/sync`, a `tsgo` binary, or a
+  TypeScript 7.x `tsc` binary (or explicit `--probe-bin <path>`), always
+  enforces `--noEmit` / `noEmit: true`, computes multiset differential delta
+  diagnostics against a pre-7 baseline `tsc` (`--probe-baseline <path>` or local
+  install) when present, surfaces results in terminal/JSON/SARIF outputs, and
+  falls back gracefully when no native compiler is installed.
+- **`scripts/tsc-probe.js --project <dir>` mode**: guarded the rule-vs-compiler
+  matrix behind `require.main === module` and added `--project` CLI support
+  delegating to `src/probe.js`.
+- **11 new tests** (273 total) covering JSONC-preserving codemods, closed-loop
+  verification rejections, `--dry-run`, `typescript/sync` probing, differential
+  `tsgo` vs baseline deltas, graceful fallback, SARIF output, and
+  `scripts/tsc-probe.js --project`.
+
 ## [3.5.0] - 2026-12-06
 
 TypeScript 7.1 RC (`7.1.1-rc`, released 2026-12-04) restores modular programmatic

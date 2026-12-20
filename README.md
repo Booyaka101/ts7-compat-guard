@@ -81,6 +81,13 @@ npx ts7-compat-guard --sarif-file ts7-compat.sarif
 # dependencies only (skip tsconfig analysis)
 npx ts7-compat-guard --no-tsconfig
 
+# safely remove deprecated baseUrl and rebase paths while preserving JSONC comments
+# (verified by closed-loop re-scan before writing; add --dry-run to preview)
+npx ts7-compat-guard --fix-tsconfig
+
+# opt-in zero-emit native TS 7.x delta probe (typescript/sync, tsgo, or TS 7 tsc)
+npx ts7-compat-guard --probe
+
 # maintainer/curious: propose readiness-db updates from the npm registry
 # (opt-in, the ONLY command that touches the network; writes nothing)
 npx ts7-compat-guard db --check
@@ -419,6 +426,28 @@ guard's severity ever disagrees with what `tsc` does.
 
 JSONC (comments + trailing commas) is parsed correctly, and relative `extends`
 chains are followed so inherited options and `contentMappers` are still caught.
+
+### Verified tsconfig codemod (`--fix-tsconfig`)
+
+`--fix-tsconfig` removes deprecated `compilerOptions.baseUrl` and rebases
+`compilerOptions.paths` entries relative to `tsconfig.json` using span-level
+JSONC edits so comments, formatting, trailing commas, and UTF-8 BOMs stay
+intact. Before writing any edit (or reporting a verified preview under
+`--dry-run`), a closed-loop verification gate re-parses the rewritten JSONC,
+confirms `baseUrl` is cleared without introducing new findings, proves every
+rebased path resolves identically, and checks that no unrelated fields changed.
+Unsafe cases (duplicate keys, inherited `paths` with local `baseUrl`, or
+non-string `baseUrl`) are rejected without touching disk.
+
+### Opt-in native `tsgo` delta probe (`--probe`)
+
+`--probe` (opt-in; never runs during a normal offline scan) discovers
+`typescript/sync`, a `tsgo` binary, or a TypeScript 7.x `tsc` binary (or an
+explicit `--probe-bin <path>`) and runs a zero-emit check (`--noEmit`). When a
+pre-7 baseline `tsc` is installed (or supplied via `--probe-baseline <path>`),
+it computes differential delta diagnostics so only new TypeScript 7.x errors are
+flagged. When no native TypeScript 7 compiler is installed, it falls back
+gracefully with a clear installation message.
 
 ### TypeScript 7.1 options (`contentMappers` and `es2026`)
 

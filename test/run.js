@@ -2297,6 +2297,341 @@ if (fs.existsSync(DIST)) {
   });
 }
 
+// -------------------- v3.6: verified --fix-tsconfig --------------------
+section('v3.6: verified --fix-tsconfig (JSONC-preserving baseUrl + paths)');
+const tsconfigMod = core.tsconfig;
+const probeMod = core.probe;
+
+test('rebasePathEntry handles dots, subdirs, parent hops, configDir, absolute, and backslashes', () => {
+  assert.strictEqual(tsconfigMod.rebasePathEntry('.', 'src/*'), './src/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('.', './src/*'), './src/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./', 'components/*'), './components/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./src', 'components/*'), './src/components/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('src', '*'), './src/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./src', '../shared/*'), './shared/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./src', '../../outside/*'), '../outside/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('../base', 'lib/*'), '../base/lib/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./src', '${configDir}/custom/*'), '${configDir}/custom/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('${configDir}/src', 'lib/*'), '${configDir}/src/lib/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('./src', '/abs/path/*'), '/abs/path/*');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('.\\src', 'utils\\index.ts'), './src/utils/index.ts');
+  assert.strictEqual(tsconfigMod.rebasePathEntry('.', '.'), './');
+});
+
+test('fixTsconfigText preserves JSONC comments, trailing commas, BOM, and rebases paths', () => {
+  const input =
+    '\uFEFF{\n' +
+    '  // Top-level comment with URL https://example.com/a//b\n' +
+    '  "compilerOptions": {\n' +
+    '    /* keep block comment */\n' +
+    '    "target": "es2022",\n' +
+    '    "baseUrl": "./src", // deprecated in TS7\n' +
+    '    "paths": {\n' +
+    '      // alias comment\n' +
+    '      "@/*": ["*", "./fallback/*"],\n' +
+    '      "@shared/*": ["../shared/*", "${configDir}/ext/*"],\n' +
+    '    },\n' +
+    '    "strict": true,\n' +
+    '  },\n' +
+    '}\n';
+  const res = tsconfigMod.fixTsconfigText(input);
+  assert.strictEqual(res.changed, true, res.error);
+  assert.strictEqual(res.verified, true);
+  assert.strictEqual(res.removedBaseUrl, './src');
+  assert.strictEqual(res.text.charCodeAt(0), 0xfeff, 'BOM preserved');
+  assert.ok(res.text.includes('// Top-level comment with URL https://example.com/a//b'));
+  assert.ok(res.text.includes('/* keep block comment */'));
+  assert.ok(res.text.includes('// alias comment'));
+  assert.ok(!res.text.includes('"baseUrl"'));
+  const parsed = tsconfigMod.parseJsonc(res.text.slice(1));
+  assert.strictEqual(parsed.compilerOptions.baseUrl, undefined);
+  assert.deepStrictEqual(parsed.compilerOptions.paths['@/*'], ['./src/*', './src/fallback/*']);
+  assert.deepStrictEqual(parsed.compilerOptions.paths['@shared/*'], ['./shared/*', '${configDir}/ext/*']);
+  assert.strictEqual(parsed.compilerOptions.strict, true);
+});
+
+test('fixTsconfigText handles last property without trailing comma (strict JSON)', () => {
+  const input = JSON.stringify(
+    {
+      compilerOptions: {
+        strict: true,
+        paths: { '@app/*': ['app/*'] },
+        baseUrl: 'src',
+      },
+    },
+    null,
+    2
+  ) + '\n';
+  const res = tsconfigMod.fixTsconfigText(input);
+  assert.strictEqual(res.changed, true, res.error);
+  assert.strictEqual(res.verified, true);
+  // Must remain strict JSON (JSON.parse without comment/comma stripping).
+  const strictParsed = JSON.parse(res.text);
+  assert.strictEqual(strictParsed.compilerOptions.baseUrl, undefined);
+  assert.deepStrictEqual(strictParsed.compilerOptions.paths['@app/*'], ['./src/app/*']);
+});
+
+test('fixTsconfigText handles inline single-line JSONC objects', () => {
+  const inline1 = '{ "compilerOptions": { "baseUrl": "./src", "paths": { "@/*": ["*"] } } }';
+  const r1 = tsconfigMod.fixTsconfigText(inline1);
+  assert.strictEqual(r1.changed, true, r1.error);
+  assert.strictEqual(r1.verified, true);
+  assert.deepStrictEqual(JSON.parse(r1.text).compilerOptions.paths['@/*'], ['./src/*']);
+
+  const inline2 = '{ "compilerOptions": { "strict": true, "baseUrl": "." } }';
+  const r2 = tsconfigMod.fixTsconfigText(inline2);
+  assert.strictEqual(r2.changed, true, r2.error);
+  assert.deepStrictEqual(JSON.parse(r2.text).compilerOptions, { strict: true });
+});
+
+test('verifyTsconfigFix rejects broken JSONC, leftover baseUrl, stale paths, drift, and collateral edits', () => {
+  const before = JSON.stringify({
+    compilerOptions: { strict: true, baseUrl: './src', paths: { '@/*': ['*'] } },
+  });
+  assert.strictEqual(tsconfigMod.verifyTsconfigFix(before, '{ broken', './src').ok, false);
+  assert.strictEqual(tsconfigMod.verifyTsconfigFix(before, before, './src').ok, false);
+  const stale = JSON.stringify({
+    compilerOptions: { strict: true, paths: { '@/*': ['src/*'] } },
+  });
+  assert.strictEqual(tsconfigMod.verifyTsconfigFix(before, stale, './src').ok, false);
+  const drifted = JSON.stringify({
+    compilerOptions: { strict: true, paths: { '@/*': ['./wrong/*'] } },
+  });
+  assert.strictEqual(tsconfigMod.verifyTsconfigFix(before, drifted, './src').ok, false);
+  const mutated = JSON.stringify({
+    compilerOptions: { strict: false, paths: { '@/*': ['./src/*'] } },
+  });
+  assert.strictEqual(tsconfigMod.verifyTsconfigFix(before, mutated, './src').ok, false);
+});
+
+test('fixTsconfigText refuses unsafe duplicate/non-string baseUrl and inherited-paths edge cases', () => {
+  const dup = '{ "compilerOptions": { "baseUrl": ".", "baseUrl": "./src" } }';
+  const rDup = tsconfigMod.fixTsconfigText(dup);
+  assert.strictEqual(rDup.changed, false);
+  assert.strictEqual(rDup.verified, false);
+
+  const nonStr = '{ "compilerOptions": { "baseUrl": 42 } }';
+  const rNonStr = tsconfigMod.fixTsconfigText(nonStr);
+  assert.strictEqual(rNonStr.changed, false);
+  assert.strictEqual(rNonStr.verified, false);
+
+  const localBaseInheritedPaths = '{ "extends": "./base.json", "compilerOptions": { "baseUrl": "./src" } }';
+  const rInh = tsconfigMod.fixTsconfigText(localBaseInheritedPaths, {
+    inheritedOptions: { paths: { '@/*': ['*'] } },
+  });
+  assert.strictEqual(rInh.changed, false);
+  assert.strictEqual(rInh.verified, false);
+});
+
+test('CLI --fix-tsconfig --dry-run previews without writing; --fix-tsconfig writes and clears conflict', () => {
+  const dir = TMP('.tmp-fix-tsconfig');
+  const origTsconfig =
+    '{\n' +
+    '  // project config\n' +
+    '  "compilerOptions": {\n' +
+    '    "strict": true,\n' +
+    '    "baseUrl": "./src",\n' +
+    '    "paths": {\n' +
+    '      "@/*": ["components/*"]\n' +
+    '    }\n' +
+    '  }\n' +
+    '}\n';
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '^7.1.1-rc' } }),
+    'tsconfig.json': origTsconfig,
+  });
+  try {
+    const before = runCli(['--dir', dir, '--no-peers']);
+    assert.strictEqual(before.code, 1, before.out);
+
+    const dry = runCli(['--dir', dir, '--no-peers', '--fix-tsconfig', '--dry-run', '--json']);
+    assert.strictEqual(dry.code, 1, dry.out);
+    const dryJson = JSON.parse(dry.out);
+    assert.strictEqual(dryJson.tsconfigFix.changed, true);
+    assert.strictEqual(dryJson.tsconfigFix.verified, true);
+    assert.strictEqual(dryJson.tsconfigFix.wrote, false);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'tsconfig.json'), 'utf8'), origTsconfig);
+
+    const applied = runCli(['--dir', dir, '--no-peers', '--fix-tsconfig']);
+    assert.strictEqual(applied.code, 0, applied.out);
+    assert.ok(/fixed and verified/.test(applied.out), applied.out);
+    const afterDisk = fs.readFileSync(path.join(dir, 'tsconfig.json'), 'utf8');
+    assert.ok(afterDisk.includes('// project config'));
+    assert.ok(!afterDisk.includes('"baseUrl"'));
+    assert.ok(afterDisk.includes('./src/components/*'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// -------------------- v3.6: opt-in --probe (tsgo delta diagnostics) --------------------
+section('v3.6: opt-in --probe (zero-emit TS 7.x delta diagnostics)');
+
+test('parseTscDiagnostics and diffDiagnostics compute multiset deltas cleanly', () => {
+  const baseOut = [
+    'src/a.ts(4,1): error TS2322: Shared error.',
+    'src/old.ts:10:2 - warning TS6133: Resolved warning.',
+  ].join('\n');
+  const targetOut = [
+    'src/a.ts(4,1): error TS2322: Shared error.',
+    'src/b.ts(8,3): error TS2591: Cannot find name process.',
+    'error TS5107: Option baseUrl is removed.',
+  ].join('\n');
+  const base = probeMod.parseTscDiagnostics(baseOut, '/proj');
+  const target = probeMod.parseTscDiagnostics(targetOut, '/proj');
+  assert.strictEqual(base.length, 2);
+  assert.strictEqual(target.length, 3);
+  const diff = probeMod.diffDiagnostics(base, target);
+  assert.strictEqual(diff.unchanged.length, 1);
+  assert.strictEqual(diff.resolved.length, 1);
+  assert.strictEqual(diff.added.length, 2);
+  assert.strictEqual(diff.added[0].code, 'TS2591');
+  assert.strictEqual(diff.added[1].code, 'TS5107');
+});
+
+test('probeProject runs typescript/sync zero-emit API and enforces noEmit: true', () => {
+  const dir = TMP('.tmp-probe-sync');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '^7.1.1-rc' } }),
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+  });
+  let sawNoEmit = false;
+  const fakeSync = {
+    version: '7.1.1-rc',
+    readConfigFile: () => ({ config: { compilerOptions: { strict: true, noEmit: false } } }),
+    parseJsonConfigFileContent: (cfg) => ({ fileNames: ['src/index.ts'], options: cfg.compilerOptions, errors: [] }),
+    createProgram: ({ options }) => {
+      sawNoEmit = options.noEmit === true;
+      return { options };
+    },
+    getPreEmitDiagnostics: () => [
+      {
+        file: { fileName: path.join(dir, 'src/index.ts'), getLineAndCharacterOfPosition: () => ({ line: 2, character: 4 }) },
+        start: 10,
+        category: 1,
+        code: 2591,
+        messageText: "Cannot find name 'process'.",
+      },
+    ],
+  };
+  try {
+    const res = core.analyzeDir(dir, { peers: false, probe: true, probeModule: fakeSync, probeNoBaseline: true });
+    assert.strictEqual(sawNoEmit, true, 'noEmit: true must be forced');
+    assert.strictEqual(res.probe.ran, true);
+    assert.strictEqual(res.probe.engine, 'typescript-sync');
+    assert.strictEqual(res.probe.deltaDiagnostics.length, 1);
+    assert.strictEqual(res.probe.deltaDiagnostics[0].code, 'TS2591');
+    assert.strictEqual(res.probe.deltaDiagnostics[0].line, 3);
+    assert.strictEqual(res.hasActiveConflict, true);
+    const s = sarif.buildSarif([res], { root: dir });
+    assert.ok(s.runs[0].results.some((x) => x.ruleId === 'ts7-compat/probe/TS2591'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('probeProject graceful fallback when native tsgo/tsc 7 is not installed', () => {
+  const dir = TMP('.tmp-probe-missing');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '^6.0.3' } }),
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+  });
+  try {
+    const res = core.analyzeDir(dir, { peers: false, probe: true, probeSearchPath: false });
+    assert.strictEqual(res.probe.requested, true);
+    assert.strictEqual(res.probe.ran, false);
+    assert.strictEqual(res.probe.available, false);
+    assert.ok(/not found/i.test(res.probe.error), res.probe.error);
+    assert.strictEqual(res.hasActiveConflict, false);
+    const txt = report.humanReport(res, { color: false }).join('\n');
+    assert.ok(/\[tsgo probe\]/.test(txt) && /not run \(unavailable\)/.test(txt), txt);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --probe-bin + --probe-baseline computes differential zero-emit deltas and rejects bad explicit bin', () => {
+  const dir = TMP('.tmp-probe-bins');
+  const mockBaseline = path.join(dir, 'mock-tsc6.js');
+  const mockTarget = path.join(dir, 'mock-tsgo.js');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '^6.0.3' } }),
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+    'mock-tsc6.js':
+      "if (process.argv.includes('--version')) { console.log('Version 6.0.3'); process.exit(0); }\n" +
+      "if (!process.argv.includes('--noEmit')) { console.error('missing --noEmit'); process.exit(2); }\n" +
+      "console.log('src/app.ts(1,1): error TS2322: Existing error.');\n" +
+      'process.exit(1);\n',
+    'mock-tsgo.js':
+      "if (process.argv.includes('--version')) { console.log('Version 7.1.1-rc'); process.exit(0); }\n" +
+      "if (!process.argv.includes('--noEmit')) { console.error('missing --noEmit'); process.exit(2); }\n" +
+      "console.log('src/app.ts(1,1): error TS2322: Existing error.');\n" +
+      "console.log('src/app.ts(5,2): error TS2591: New TS7 error.');\n" +
+      'process.exit(1);\n',
+  });
+  try {
+    const r = runCli([
+      '--dir',
+      dir,
+      '--no-peers',
+      '--probe-bin',
+      mockTarget,
+      '--probe-baseline',
+      mockBaseline,
+      '--json',
+    ]);
+    assert.strictEqual(r.code, 1, r.out + r.err);
+    const j = JSON.parse(r.out);
+    assert.strictEqual(j.probe.ran, true);
+    assert.strictEqual(j.probe.deltaMode, 'differential');
+    assert.strictEqual(j.probe.diagnostics.length, 2);
+    assert.strictEqual(j.probe.deltaDiagnostics.length, 1);
+    assert.strictEqual(j.probe.deltaDiagnostics[0].code, 'TS2591');
+    assert.strictEqual(j.probe.unchangedCount, 1);
+
+    const warnRun = runCli([
+      '--dir',
+      dir,
+      '--no-peers',
+      '--mode',
+      'warn',
+      '--probe-bin',
+      mockTarget,
+      '--probe-baseline',
+      mockBaseline,
+    ]);
+    assert.strictEqual(warnRun.code, 0, warnRun.out);
+    assert.ok(/differential vs tsc 6\.0\.3/.test(warnRun.out), warnRun.out);
+    assert.ok(/TS2591/.test(warnRun.out), warnRun.out);
+
+    const badBin = runCli(['--dir', dir, '--no-peers', '--probe-bin', './does-not-exist-tsgo']);
+    assert.strictEqual(badBin.code, 2);
+    assert.ok(/not found/i.test(badBin.err), badBin.err);
+
+    // scripts/tsc-probe.js --project mode delegates cleanly to shared probe engine
+    const scriptRun = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, '..', 'scripts', 'tsc-probe.js'),
+        '--project',
+        dir,
+        '--probe-bin',
+        mockTarget,
+        '--baseline-bin',
+        mockBaseline,
+        '--json',
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.strictEqual(scriptRun.status, 1, scriptRun.stdout + scriptRun.stderr);
+    const scriptJson = JSON.parse(scriptRun.stdout);
+    assert.strictEqual(scriptJson.deltaDiagnostics.length, 1);
+    assert.strictEqual(scriptJson.deltaDiagnostics[0].code, 'TS2591');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // -------------------- summary --------------------
 Promise.all(pending).then(() => {
   process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

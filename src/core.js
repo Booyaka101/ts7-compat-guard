@@ -6,6 +6,7 @@ const semver = require('semver');
 
 const dbDoc = require('./db.json');
 const tsconfig = require('./tsconfig');
+const probe = require('./probe');
 
 // v3 db.json shape: { generatedAt, packages: { name: entry } }. Accept the old
 // flat { name: entry } shape too so a --db/opts.db map keeps working.
@@ -926,12 +927,16 @@ function finalize(result) {
   // Peer findings are warnings by default and only 'conflict' under
   // --strict-peers — the opt-in that makes them fail --mode fail.
   const activePeer = peers.filter((p) => p.severity === 'conflict').length;
-  result.activeConflictCount = activeDep + activeTsconfig + activePeer;
+  const probeDelta = (result.probe && result.probe.ran && result.probe.deltaDiagnostics) || [];
+  const activeProbe = probeDelta.filter((d) => d.category === 'error').length;
+  result.probeDeltaCount = probeDelta.length;
+  result.activeConflictCount = activeDep + activeTsconfig + activePeer + activeProbe;
   result.hasActiveConflict = result.activeConflictCount > 0;
   result.warningCount =
     result.conflicts.filter((c) => sev(c) === 'warning').length +
     tsFindings.filter((f) => f.severity === 'warning').length +
-    peers.filter((p) => p.severity === 'warning').length;
+    peers.filter((p) => p.severity === 'warning').length +
+    probeDelta.filter((d) => d.category === 'warning').length;
   result.peerFindingCount = peers.length;
   result.noticeCount = (result.notices || []).length;
   result.advisoryCount = (result.risks || []).length;
@@ -985,6 +990,19 @@ function analyzeDir(dir, opts = {}) {
       unresolvedExtends: ts.unresolvedExtends,
     };
     result.risks = ts.advisories || [];
+  }
+
+  if (opts.probe) {
+    result.probe = probe.probeProject(dir, {
+      root: opts.root,
+      tsconfigPath: result.tsconfig && result.tsconfig.absPath ? result.tsconfig.absPath : undefined,
+      probeBin: opts.probeBin,
+      baselineBin: opts.baselineBin,
+      probeModule: opts.probeModule,
+      searchPath: opts.probeSearchPath,
+      noBaseline: opts.probeNoBaseline,
+      timeoutMs: opts.probeTimeoutMs,
+    });
   }
   return finalize(result);
 }
@@ -1065,7 +1083,8 @@ function analyzeMany(dirs, opts = {}) {
       (r) =>
         (r.conflicts && r.conflicts.length > 0) ||
         tsFindings(r).length > 0 ||
-        (r.peerFindings && r.peerFindings.length > 0)
+        (r.peerFindings && r.peerFindings.length > 0) ||
+        (r.probeDeltaCount && r.probeDeltaCount > 0)
     ).length,
     activeConflictPackages: results.filter((r) => r.hasActiveConflict).length,
     totalConflicts: results.reduce((n, r) => n + (r.conflicts ? r.conflicts.length : 0), 0),
@@ -1074,6 +1093,7 @@ function analyzeMany(dirs, opts = {}) {
       (n, r) => n + ((r.peerFindings && r.peerFindings.length) || 0),
       0
     ),
+    totalProbeDelta: results.reduce((n, r) => n + (r.probeDeltaCount || 0), 0),
     peerScanRan: results.some((r) => r.peerScan && r.peerScan.ran),
     undeterminedPackages: results.filter((r) => r.typescript && r.typescript.undetermined).length,
     totalAdvisories: results.reduce((n, r) => n + ((r.risks && r.risks.length) || 0), 0),
@@ -1110,6 +1130,10 @@ module.exports = {
   SHIM_PACKAGE,
   STALE_DB_DAYS,
   tsconfig,
+  probe,
+  probeProject: probe.probeProject,
+  fixTsconfigText: tsconfig.fixTsconfigText,
+  fixTsconfigFile: tsconfig.fixTsconfigFile,
   analyze,
   analyzeDir,
   analyzeMany,

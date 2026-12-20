@@ -141,15 +141,23 @@ function humanReport(result, opts = {}) {
   const peers = result.peerFindings || [];
   const peerScan = result.peerScan || null;
   const peerNotRun = !!(peerScan && !peerScan.disabled && !peerScan.ran);
+  const probeRes = result.probe || null;
+  const probeDelta = (probeRes && probeRes.ran && probeRes.deltaDiagnostics) || [];
   const nothing =
     result.conflicts.length === 0 &&
     tsFindings.length === 0 &&
     risks.length === 0 &&
     notices.length === 0 &&
-    peers.length === 0;
+    peers.length === 0 &&
+    !probeRes &&
+    !result.tsconfigFix;
 
   if (result.tsconfig && result.tsconfig.parseError) {
     lines.push('  ' + c.yellow(`tsconfig.json: could not parse (${result.tsconfig.parseError})`));
+  }
+
+  if (result.tsconfigFix) {
+    appendTsconfigFix(lines, result.tsconfigFix, c);
   }
 
   if (nothing) {
@@ -256,6 +264,34 @@ function humanReport(result, opts = {}) {
     }
   }
 
+  // ---- tsgo probe ----
+  if (probeRes) {
+    lines.push('');
+    if (!probeRes.ran) {
+      lines.push(c.bold('  [tsgo probe]'));
+      lines.push('  ' + c.yellow(`not run (unavailable): ${probeRes.error}`));
+    } else {
+      const engineLabel = probeRes.version ? `${probeRes.engine} ${probeRes.version}` : probeRes.engine;
+      const modeLabel =
+        probeRes.deltaMode === 'differential' && probeRes.baseline && probeRes.baseline.version
+          ? `differential vs tsc ${probeRes.baseline.version}`
+          : probeRes.deltaMode || 'target-only';
+      lines.push(c.bold('  [tsgo probe]') + c.dim(`  (${engineLabel}, ${modeLabel})`));
+      if (probeRes.error) {
+        lines.push('  ' + c.yellow(`probe warning: ${probeRes.error}`));
+      } else if (probeDelta.length === 0) {
+        lines.push('  ' + c.green('OK: 0 new TS 7.x delta diagnostics (zero-emit check passed).'));
+      } else {
+        for (const d of probeDelta) {
+          const loc = d.file ? `${d.file}:${d.line}:${d.column}` : 'tsconfig.json';
+          const tag = d.category === 'error' ? 'CONFLICT' : 'WARNING';
+          const msg = `${tag}: ${d.code} (${loc}) - ${d.message}`;
+          lines.push('  ' + (d.category === 'error' ? c.red(msg) : c.yellow(msg)));
+        }
+      }
+    }
+  }
+
   // ---- summary ----
   lines.push('');
   const parts = [];
@@ -263,6 +299,16 @@ function humanReport(result, opts = {}) {
   if (result.warningCount > 0) parts.push(`${result.warningCount} warning(s)`);
   if (result.noticeCount > 0) parts.push(`${result.noticeCount} notice(s)`);
   if (result.advisoryCount > 0) parts.push(`${result.advisoryCount} advisory(ies)`);
+  if (parts.length === 0) {
+    lines.push(
+      ts.undetermined
+        ? c.yellow('  ✓ No TypeScript 7.0 / tsgo readiness issues found in what could be checked.')
+        : c.green('  ✓ No TypeScript 7.0 / tsgo readiness issues found.')
+    );
+    appendStaleDb(lines, result, c);
+    appendIgnored(lines, result, c);
+    return lines;
+  }
   const summary = `  ${parts.join(' · ')}`;
   const peerWarnings = peers.filter((p) => p.severity === 'warning').length;
   if (result.hasActiveConflict) {
@@ -295,6 +341,29 @@ function humanReport(result, opts = {}) {
   appendStaleDb(lines, result, c);
   appendIgnored(lines, result, c);
   return lines;
+}
+
+function appendTsconfigFix(lines, fix, c) {
+  lines.push('');
+  lines.push(c.bold('  [tsconfig fix]'));
+  if (!fix.verified && fix.error) {
+    lines.push('  ' + c.red(`REJECTED (${fix.path}): ${fix.error}`));
+    return;
+  }
+  if (!fix.changed) {
+    lines.push('  ' + c.dim(`unchanged (${fix.path}): ${fix.reason || 'no changes needed'}`));
+    return;
+  }
+  const action = fix.dryRun ? 'dry-run verified' : 'fixed and verified';
+  lines.push(
+    '  ' +
+      c.green(
+        `${action} (${fix.path}): removed baseUrl "${fix.removedBaseUrl}", rebased ${fix.rebasedPaths.length} path target(s)`
+      )
+  );
+  for (const p of fix.rebasedPaths) {
+    lines.push('    ' + c.dim(`${p.alias}: "${p.from}" -> "${p.to}"`));
+  }
 }
 
 function appendStaleDb(lines, result, c) {
@@ -353,6 +422,13 @@ function humanReportMany(agg, opts = {}) {
       }
       for (const p of (r.peerFindings || []).filter((x) => x.severity === 'conflict')) {
         lines.push('      ' + c.red(peerText(p)));
+      }
+      const probeErrors = ((r.probe && r.probe.ran && r.probe.deltaDiagnostics) || []).filter(
+        (d) => d.category === 'error'
+      );
+      for (const d of probeErrors) {
+        const loc = d.file ? `${d.file}:${d.line}:${d.column}` : 'tsconfig.json';
+        lines.push('      ' + c.red(`CONFLICT: ${d.code} (${loc}) - ${d.message}`));
       }
       for (const n of notices) lines.push('      ' + c.green(noticeText(n)));
     } else if (r.warningCount > 0) {
@@ -415,7 +491,7 @@ function humanReportMany(agg, opts = {}) {
 function jsonReport(result) {
   const tsFindings = (result.tsconfig && result.tsconfig.findings) || [];
   const risks = result.risks || [];
-  return {
+  const doc = {
     tool: 'ts7-compat-guard',
     ts7: result.ts7,
     typescript: result.typescript,
@@ -493,6 +569,9 @@ function jsonReport(result) {
     })),
     ignored: (result.ignored || []).map((i) => i.pkg),
   };
+  if (result.tsconfigFix) doc.tsconfigFix = result.tsconfigFix;
+  if (result.probe) doc.probe = result.probe;
+  return doc;
 }
 
 /** JSON payload for a recursive run. */
