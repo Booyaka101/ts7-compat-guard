@@ -5940,7 +5940,7 @@ function writeSarif(results, root, version, file) {
   }
 }
 function safeVersion() {
-  if (true) return "3.5.0";
+  if (true) return "3.6.0";
   try {
     const fs2 = require("node:fs");
     const path2 = require("node:path");
