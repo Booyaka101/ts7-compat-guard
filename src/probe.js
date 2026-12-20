@@ -45,42 +45,80 @@ function normalizeDiagFile(file, baseDir) {
 }
 
 /**
+ * Parse a single `tsc` / `tsgo` diagnostic line without backtracking regexes.
+ * Supports:
+ *   - `path/file.ts(12,5): error TS2322: msg`
+ *   - `path/file.ts:12:5 - error TS2322: msg`
+ *   - `error TS5107: msg`
+ */
+function parseDiagnosticLine(rawLine, baseDir) {
+  const line = rawLine.trimEnd();
+  if (!line) return null;
+  const tagRe = /(error|warning|message) TS(\d+):/;
+  const tagMatch = tagRe.exec(line);
+  if (!tagMatch) return null;
+
+  const category = tagMatch[1];
+  const code = `TS${tagMatch[2]}`;
+  const message = line.slice(tagMatch.index + tagMatch[0].length).trim();
+  const prefix = line.slice(0, tagMatch.index).trimEnd();
+
+  if (!prefix) {
+    return { file: null, line: 1, column: 1, category, code, message };
+  }
+
+  // Standard paren format: `<file>(<line>,<col>):`
+  if (prefix.endsWith('):')) {
+    const open = prefix.lastIndexOf('(');
+    if (open > 0) {
+      const coords = prefix.slice(open + 1, -2).split(',');
+      if (coords.length === 2 && /^\d+$/.test(coords[0]) && /^\d+$/.test(coords[1])) {
+        return {
+          file: normalizeDiagFile(prefix.slice(0, open), baseDir),
+          line: Number(coords[0]),
+          column: Number(coords[1]),
+          category,
+          code,
+          message,
+        };
+      }
+    }
+  }
+
+  // Colon format: `<file>:<line>:<col> -`
+  if (prefix.endsWith('-')) {
+    const loc = prefix.slice(0, -1).trimEnd();
+    const lastColon = loc.lastIndexOf(':');
+    const prevColon = lastColon > 0 ? loc.lastIndexOf(':', lastColon - 1) : -1;
+    if (prevColon > 0) {
+      const ln = loc.slice(prevColon + 1, lastColon);
+      const col = loc.slice(lastColon + 1);
+      if (/^\d+$/.test(ln) && /^\d+$/.test(col)) {
+        return {
+          file: normalizeDiagFile(loc.slice(0, prevColon), baseDir),
+          line: Number(ln),
+          column: Number(col),
+          category,
+          code,
+          message,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Parse `tsc` / `tsgo` diagnostic output (`--pretty false`) into structured records.
  */
 function parseTscDiagnostics(output, baseDir) {
   if (!output) return [];
   const diagnostics = [];
   const lines = String(output).split(/\r?\n/);
-  const parenRe = /^(.+?)\((\d+),(\d+)\):\s+(error|warning|message)\s+TS(\d+):\s*(.*)$/;
-  const colonRe = /^(.+?):(\d+):(\d+)\s+-\s+(error|warning|message)\s+TS(\d+):\s*(.*)$/;
-  const globalRe = /^(error|warning|message)\s+TS(\d+):\s*(.*)$/;
-
   for (const rawLine of lines) {
-    const line = rawLine.trimEnd();
-    if (!line) continue;
-    let m = line.match(parenRe) || line.match(colonRe);
-    if (m) {
-      diagnostics.push({
-        file: normalizeDiagFile(m[1], baseDir),
-        line: Number(m[2]),
-        column: Number(m[3]),
-        category: m[4],
-        code: `TS${m[5]}`,
-        message: m[6].trim(),
-      });
-      continue;
-    }
-    m = line.match(globalRe);
-    if (m) {
-      diagnostics.push({
-        file: null,
-        line: 1,
-        column: 1,
-        category: m[1],
-        code: `TS${m[2]}`,
-        message: m[3].trim(),
-      });
-    }
+    const parsed = parseDiagnosticLine(rawLine, baseDir);
+    if (parsed) diagnostics.push(parsed);
   }
   return diagnostics;
 }
@@ -135,20 +173,45 @@ function isJsScript(filePath) {
   return /\.(?:[cm]?js)$/i.test(String(filePath || ''));
 }
 
+function resolveWindowsCmdShim(cmdPath) {
+  try {
+    const text = fs.readFileSync(cmdPath, 'utf8');
+    const marker = '%dp0%\\';
+    let idx = text.indexOf(marker);
+    while (idx !== -1) {
+      const start = idx + marker.length;
+      let end = start;
+      while (end < text.length && !/[\r\n"\s]/.test(text[end])) end++;
+      const rel = text.slice(start, end);
+      if (/\.(?:[cm]?js|exe)$/i.test(rel)) {
+        const target = path.resolve(path.dirname(cmdPath), rel);
+        if (fs.existsSync(target)) return target;
+      }
+      idx = text.indexOf(marker, end);
+    }
+  } catch (_) {
+    /* ignore unreadable shim */
+  }
+  return null;
+}
+
 function spawnCommand(command, args, opts = {}) {
   const spawnOpts = {
     cwd: opts.cwd,
     encoding: 'utf8',
     timeout: opts.timeoutMs || DEFAULT_TIMEOUT_MS,
     windowsHide: true,
+    shell: false,
   };
-  if (isJsScript(command)) {
-    return cp.spawnSync(process.execPath, [command, ...args], spawnOpts);
+  let target = command;
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(target)) {
+    const unwrapped = resolveWindowsCmdShim(target);
+    if (unwrapped) target = unwrapped;
   }
-  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)) {
-    return cp.spawnSync(command, args, Object.assign({ shell: true }, spawnOpts));
+  if (isJsScript(target)) {
+    return cp.spawnSync(process.execPath, [target, ...args], spawnOpts);
   }
-  return cp.spawnSync(command, args, spawnOpts);
+  return cp.spawnSync(target, args, spawnOpts);
 }
 
 function probeBinaryVersion(command, cwd) {
