@@ -1,0 +1,68 @@
+{
+  "title": "ts7-compat-guard",
+  "repo_slug": "ts7-compat-guard",
+  "category": "CI / TYPESCRIPT",
+  "meta_right": "v3.6.0 · NODE 18+ · MIT",
+  "tagline": "TypeScript 7 (7.0 & 7.1) and tsgo readiness scanner. Flags Compiler-API deps, bounded peer conflicts, and removed tsconfig options from manifests alone.",
+  "schematic": "lint",
+  "status": "ok",
+  "metrics": [
+    ["CURATED LEDGER", "25 packages"],
+    ["TSCONFIG RULES", "20 removed + 7.1"],
+    ["MEASURED HIT RATE", "9/15 repos (60%)"],
+    ["TEST SUITE", "273 checks passing"]
+  ],
+  "buttons": [
+    {"label": "QUICK START", "primary": true},
+    {"label": "RELEASE v3.6.0"},
+    {"label": "NPM PACKAGE"}
+  ],
+  "pipeline": [
+    {
+      "title": "Resolve TS",
+      "lines": ["node_modules > lockfile", "override > declared"]
+    },
+    {
+      "title": "Ledger & Shim",
+      "lines": ["25 Compiler-API deps", "TS6 alias shim aware"],
+      "accent": true
+    },
+    {
+      "title": "Peer Tree",
+      "lines": ["node_modules/** scan", "bounded ranges only"]
+    },
+    {
+      "title": "tsconfig.json",
+      "lines": ["JSONC + extends chain", "exact line numbers"]
+    },
+    {
+      "title": "Report / Gate",
+      "lines": ["CLI / JSON / SARIF 2.1", "fail / warn / --probe"]
+    }
+  ],
+  "telemetry_chart": {
+    "subtitle": "15 PUBLIC TS REPOS / MEASURED 2026-08-11",
+    "rows": [
+      {"label": "Repos with peer hit", "pct": 0.60, "value": "9 / 15 repos (60%)", "tone": "accent"},
+      {"label": "TS peers excluding 7.x", "pct": 0.59, "value": "79 / 134 peers (59%)", "tone": "accent"},
+      {"label": "Packages flagged total", "pct": 0.05, "value": "79 / 12,263 (0.64%)", "tone": "neutral"},
+      {"label": "Test suite pass rate", "pct": 1.0, "value": "273 / 273 passed", "tone": "forest"}
+    ]
+  },
+  "demo": {
+    "title": "ts7-compat-guard · bash",
+    "lines": [
+      {"kind": "cmd", "text": "npx ts7-compat-guard"},
+      {"kind": "dim", "text": "  typescript ^7.0.2 -> TypeScript 7.0 detected (via devDependencies)"},
+      {"kind": "accent", "text": "  CONFLICT: typescript-eslint - Compiler API removed in TS 7.0 until 7.1"},
+      {"kind": "accent", "text": "  CONFLICT: baseUrl - baseUrl removed (tsconfig.json:6)"},
+      {"kind": "out", "text": "  ADVISORY: emitDecoratorMetadata support on tsgo is unconfirmed (tsconfig.json:9)"},
+      {"kind": "dim", "text": "  Fix: Delete baseUrl and rebase paths relative to tsconfig.json (--fix-tsconfig)"},
+      {"kind": "ok", "text": "  2 conflict(s), 1 advisory(ies) - exit 1 (--mode fail)"}
+    ]
+  },
+  "telemetry": {
+    "github_release": true,
+    "npm": "ts7-compat-guard"
+  }
+}
