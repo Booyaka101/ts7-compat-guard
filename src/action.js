@@ -58,7 +58,67 @@ function appendSummary(md) {
   }
 }
 
-function annotateConflicts(result) {
+function summarizeProbe(results, probeEnabled) {
+  if (!probeEnabled) {
+    return { status: 'disabled', added: 0, resolved: 0, hasExplicitError: false, firstError: null };
+  }
+  let ran = false;
+  let hasError = false;
+  let hasExplicitError = false;
+  let firstError = null;
+  let added = 0;
+  let resolved = 0;
+  for (const r of results) {
+    const p = r && r.probe;
+    if (!p) continue;
+    if (p.ran) {
+      ran = true;
+      added += (p.deltaDiagnostics && p.deltaDiagnostics.length) || 0;
+      resolved += (p.resolvedDiagnostics && p.resolvedDiagnostics.length) || 0;
+    }
+    if (p.explicitError) {
+      hasExplicitError = true;
+      hasError = true;
+      if (!firstError) firstError = p.error;
+    } else if (p.ran && p.error) {
+      hasError = true;
+      if (!firstError) firstError = p.error;
+    }
+  }
+  const status = hasError ? 'error' : ran ? 'ran' : 'unavailable';
+  return { status, added, resolved, hasExplicitError, firstError };
+}
+
+function writeProbeOutputs(probeStats) {
+  setOutput('probe-status', probeStats.status);
+  setOutput('probe-added-count', String(probeStats.added));
+  setOutput('probe-resolved-count', String(probeStats.resolved));
+}
+
+function probeSummarySuffix(probeStats) {
+  if (probeStats.status === 'disabled') return '';
+  if (probeStats.status === 'ran') {
+    return `\n\nProbe: **ran** (${probeStats.added} added, ${probeStats.resolved} resolved).`;
+  }
+  if (probeStats.status === 'unavailable') {
+    return '\n\nProbe: **unavailable** (no native TypeScript 7 compiler found).';
+  }
+  return `\n\nProbe: **error** (${probeStats.firstError || 'see error annotation above'}).`;
+}
+
+function emitProbeNotices(results) {
+  for (const r of results) {
+    const p = r && r.probe;
+    if (!p) continue;
+    if (p.explicitError || (p.ran && p.error)) {
+      emit('error', `ts7-compat-guard probe: ${p.error}`);
+    } else if (!p.ran) {
+      emit('notice', `ts7-compat-guard probe not run (unavailable): ${p.error}`);
+    }
+  }
+}
+
+function annotateConflicts(result, mode) {
   // dependencies — severity is per-entry since v3 (shim downgrades, partial support)
   for (const conf of result.conflicts) {
     const severity = conf.severity || (result.ts7 ? 'conflict' : 'warning');
@@ -119,6 +179,17 @@ function annotateConflicts(result) {
     const loc = tsFile ? `file=${tsFile},line=${a.line},col=${a.column}` : '';
     emit(loc ? `notice ${loc}` : 'notice', `ADVISORY: ${a.title} — ${a.reason} Fix: ${a.fix}`);
   }
+  // opt-in native TS 7.x probe delta diagnostics
+  const probeDelta = (result.probe && result.probe.ran && result.probe.deltaDiagnostics) || [];
+  for (const d of probeDelta) {
+    const absDiag = d.file && result.dir ? path.resolve(result.dir, d.file) : null;
+    const diagFile = absDiag
+      ? path.relative(process.cwd(), absDiag).split(path.sep).join('/')
+      : d.file || tsFile;
+    const loc = diagFile ? `file=${diagFile},line=${d.line || 1},col=${d.column || 1}` : '';
+    const cmd = d.category === 'error' && mode !== 'warn' ? 'error' : 'warning';
+    emit(loc ? `${cmd} ${loc}` : cmd, `PROBE DELTA [${d.code}]: ${d.message}`);
+  }
 }
 
 function main() {
@@ -132,9 +203,12 @@ function main() {
   const strictPeers = getBoolInput('strict-peers', false);
   const strictUndetermined = getBoolInput('strict-undetermined', false);
   const peers = getBoolInput('peers', true);
+  const probeBin = getInput('probe-bin', null);
+  const probeBaseline = getInput('probe-baseline', null);
+  const probe = getBoolInput('probe', false) || !!probeBin;
 
   if (targetTs != null && !require('semver').valid(String(targetTs).trim())) {
-    emit('error', `ts7-compat-guard: target-ts must be an exact semver version like 7.1.1-rc, got "${targetTs}"`);
+    emit('error', `ts7-compat-guard: target-ts must be an exact semver version like 7.1.2, got "${targetTs}"`);
     process.exitCode = 1;
     return;
   }
@@ -167,6 +241,9 @@ function main() {
     strictPeers,
     strictUndetermined,
     targetTs: targetTs || undefined,
+    probe,
+    probeBin: probeBin || undefined,
+    baselineBin: probeBaseline || undefined,
   };
   const version = safeVersion();
 
@@ -187,11 +264,13 @@ function main() {
     const agg = core.analyzeMany(dirs, Object.assign({ root: resolvedDir }, analyzeOpts));
     process.stdout.write(humanReportMany(agg, { color: false, root: resolvedDir }).join('\n') + '\n');
     for (const r of agg.results) {
-      if (r.conflicts) annotateConflicts(r);
+      if (r.conflicts) annotateConflicts(r, effectiveMode);
     }
+    emitProbeNotices(agg.results);
     if (sarifFile) writeSarif(agg.results, resolvedDir, version, sarifFile);
 
     const json = jsonReportMany(agg, { root: resolvedDir });
+    const probeStats = summarizeProbe(agg.results, probe);
     const activeCount = agg.results.reduce((n, r) => n + (r.activeConflictCount || 0), 0);
     setOutput('ts7', String(agg.results.some((r) => r.ts7)));
     setOutput('conflict-count', String(activeCount));
@@ -205,6 +284,7 @@ function main() {
     setOutput('ts-version', rootResult ? rootResult.typescript.effectiveVersion : '');
     setOutput('ts-source', rootResult ? rootResult.typescript.effectiveSource : '');
     setOutput('status', agg.summary.activeConflictPackages > 0 ? 'conflict' : agg.summary.packagesWithConflicts > 0 ? 'warning' : agg.summary.totalAdvisories > 0 ? 'advisory' : (agg.summary.totalNotices || 0) > 0 ? 'notice' : (agg.summary.undeterminedPackages || 0) > 0 ? 'undetermined' : 'clean');
+    writeProbeOutputs(probeStats);
     setOutput('json', JSON.stringify(json));
     staleDbNotice(agg.results.find((r) => r.dbStale && r.dbStale.stale));
     for (const r of agg.results) undeterminedNotice(r);
@@ -221,10 +301,13 @@ function main() {
         `**${agg.summary.totalPeerFindings || 0}** installed-tree peer finding(s), ` +
         `**${agg.summary.totalNotices || 0}** notice(s), ` +
         `**${agg.summary.totalAdvisories}** advisory(ies)` +
-        `${agg.summary.shimDetected ? ' — TS6 API shim detected' : ''}.`
+        `${agg.summary.shimDetected ? ' — TS6 API shim detected' : ''}.` +
+        probeSummarySuffix(probeStats)
     );
 
-    if (effectiveMode === 'fail' && agg.summary.activeConflictPackages > 0) {
+    if (probeStats.hasExplicitError || (effectiveMode === 'fail' && probeStats.status === 'error')) {
+      process.exitCode = 1;
+    } else if (effectiveMode === 'fail' && agg.summary.activeConflictPackages > 0) {
       emit('error', `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7 conflicts.`);
       process.exitCode = 1;
     } else {
@@ -246,6 +329,7 @@ function main() {
   process.stdout.write(humanReport(result, { color: false }).join('\n') + '\n');
 
   const json = jsonReport(result);
+  const probeStats = summarizeProbe([result], probe);
   const tsCount = (result.tsconfig && result.tsconfig.findings.length) || 0;
   setOutput('ts7', String(result.ts7));
   setOutput('conflict-count', String(result.activeConflictCount));
@@ -258,17 +342,23 @@ function main() {
   setOutput('ts-source', result.typescript.effectiveSource || '');
   setOutput('undetermined-count', String(result.typescript.undetermined ? 1 : 0));
   setOutput('status', json.status);
+  writeProbeOutputs(probeStats);
   setOutput('json', JSON.stringify(json));
 
+  const probeDeltaCount = (result.probe && result.probe.ran && result.probe.deltaDiagnostics.length) || 0;
   const anyFinding =
     result.conflicts.length > 0 ||
     tsCount > 0 ||
     result.advisoryCount > 0 ||
     (result.noticeCount || 0) > 0 ||
     (result.peerFindingCount || 0) > 0 ||
-    (result.shim && result.shim.present);
-  if (anyFinding) annotateConflicts(result);
-  else emit('notice', 'ts7-compat-guard: no TypeScript 7.0 / tsgo readiness issues found.');
+    (result.shim && result.shim.present) ||
+    probeDeltaCount > 0;
+  if (anyFinding) annotateConflicts(result, effectiveMode);
+  else if (!probe || probeStats.status === 'ran') {
+    emit('notice', 'ts7-compat-guard: no TypeScript 7.0 / tsgo readiness issues found.');
+  }
+  emitProbeNotices([result]);
   if (result.peerScan && !result.peerScan.disabled && !result.peerScan.ran) {
     emit(
       'notice',
@@ -285,10 +375,13 @@ function main() {
       `${result.ts7 ? (result.ts71 ? 'TypeScript 7.1+ detected' : 'TypeScript 7.0 detected') : result.typescript.undetermined ? 'undetermined' : 'TypeScript 6.x'} · ` +
       `**${result.activeConflictCount}** conflict(s), **${result.warningCount}** warning(s), ` +
       `**${result.peerFindingCount || 0}** installed-tree peer finding(s), ` +
-      `**${result.advisoryCount}** advisory(ies) (status: ${json.status}).`
+      `**${result.advisoryCount}** advisory(ies) (status: ${json.status}).` +
+      probeSummarySuffix(probeStats)
   );
 
-  if (effectiveMode === 'fail' && result.hasActiveConflict) {
+  if (probeStats.hasExplicitError || (effectiveMode === 'fail' && probeStats.status === 'error')) {
+    process.exitCode = 1;
+  } else if (effectiveMode === 'fail' && result.hasActiveConflict) {
     emit('error', `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7 conflict(s) detected.`);
     process.exitCode = 1;
   } else {
@@ -352,4 +445,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { main, getInput, getBoolInput };
+module.exports = { main, getInput, getBoolInput, summarizeProbe };

@@ -22,7 +22,7 @@ const { REMOVED_OPTIONS, evaluateTsconfig } = require('../src/tsconfig');
 const probe = require('../src/probe');
 
 const DEFAULT_TS6 = '6.0.3';
-const DEFAULT_TS7 = '7.1.1-rc';
+const DEFAULT_TS7 = '7.1.2';
 
 // One or more samples per rule, so a rule nobody probes fails the run. A
 // sample names every rule it trips: 6.x only takes `outFile` alongside amd/system.
@@ -58,6 +58,7 @@ const SAMPLES = [
   ['references-prepend', {}, [{ path: './lib', prepend: true }]],
   [(v) => (isTs71Version(v) ? null : 'es2026'), { target: 'es2026' }],
   [(v) => (isTs71Version(v) ? null : 'es2026'), { lib: ['es2026'] }],
+  [(v) => (isTs71Version(v) ? null : 'disable-dynamic-import-extension-rewriting'), { disableDynamicImportExtensionRewriting: true }],
   [null, { strict: true }],
 ];
 

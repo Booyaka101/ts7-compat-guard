@@ -29,7 +29,7 @@ const path = require('node:path');
 const semver = require('semver');
 
 const HELP_URI = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/';
-const TS71_HELP = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/';
+const TS71_HELP = 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/';
 const DECORATORS_URI = 'https://github.com/microsoft/typescript-go/discussions/741';
 
 // -------------------------------------------------------------------------
@@ -588,6 +588,25 @@ function evaluateTsconfig(parsed, ctx = {}) {
     });
   }
 
+  const pushTs71Finding = (id, option, value, title, reason, fix, severity) => {
+    const loc = locateKey(raw, option);
+    findings.push({
+      category: 'tsconfig',
+      id,
+      option,
+      value,
+      title,
+      reason,
+      fix,
+      severity,
+      warningNote: '',
+      file: rel,
+      line: loc.line,
+      column: loc.column,
+      helpUri: TS71_HELP,
+    });
+  };
+
   // target/lib "es2026": introduced in TypeScript 7.1; rejected by 7.0.x and earlier.
   const targetEs2026 =
     typeof options.target === 'string' && options.target.trim().toLowerCase() === 'es2026';
@@ -596,29 +615,34 @@ function evaluateTsconfig(parsed, ctx = {}) {
     : null;
   if (!ts71 && (targetEs2026 || libEs2026)) {
     const key = targetEs2026 ? 'target' : 'lib';
-    const loc = locateKey(raw, key);
-    findings.push({
-      category: 'tsconfig',
-      id: 'es2026',
-      option: key,
-      value: targetEs2026 ? options.target : libEs2026,
-      title: `${key} "es2026" requires TypeScript 7.1+`,
-      reason:
-        'TypeScript 7.1 added stable `"es2026"` target and lib support. TypeScript 7.0.x and earlier reject `"es2026"` with TS6046.',
-      fix: 'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`), or use `"es2025"` / `"esnext"` until you move past 7.0.x.',
-      severity: ts7 || tsVersion ? 'conflict' : 'warning',
-      warningNote: '',
-      file: rel,
-      line: loc.line,
-      column: loc.column,
-      helpUri: TS71_HELP,
-    });
+    pushTs71Finding(
+      'es2026',
+      key,
+      targetEs2026 ? options.target : libEs2026,
+      `${key} "es2026" requires TypeScript 7.1+`,
+      'TypeScript 7.1 added stable `"es2026"` target and lib support. TypeScript 7.0.x and earlier reject `"es2026"` with TS6046.',
+      'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.2`), or use `"es2025"` / `"esnext"` until you move past 7.0.x.',
+      ts7 || tsVersion ? 'conflict' : 'warning'
+    );
+  }
+
+  // disableDynamicImportExtensionRewriting: introduced in TypeScript 7.1; rejected by 7.0.x and earlier.
+  if (!ts71 && options.disableDynamicImportExtensionRewriting != null) {
+    pushTs71Finding(
+      'disable-dynamic-import-extension-rewriting',
+      'disableDynamicImportExtensionRewriting',
+      options.disableDynamicImportExtensionRewriting,
+      'disableDynamicImportExtensionRewriting requires TypeScript 7.1+',
+      'TypeScript 7.1 added `disableDynamicImportExtensionRewriting` to opt out of runtime extension rewriting for dynamic `import()` and `require()` calls. TypeScript 7.0.x and earlier reject it as an unknown compiler option.',
+      'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.2`), or remove `disableDynamicImportExtensionRewriting` until you move past 7.0.x.',
+      ts7 || tsVersion ? 'conflict' : 'warning'
+    );
   }
 
   // contentMappers: introduced in TypeScript 7.1 (requires --runExternalCode on CLI).
   if (Array.isArray(parsed.contentMappers) && parsed.contentMappers.length > 0) {
-    const loc = locateKey(raw, 'contentMappers');
     if (ts71) {
+      const loc = locateKey(raw, 'contentMappers');
       advisories.push({
         category: 'risk',
         id: 'content-mappers-run-external-code',
@@ -634,23 +658,17 @@ function evaluateTsconfig(parsed, ctx = {}) {
         helpUri: TS71_HELP,
       });
     } else {
-      findings.push({
-        category: 'tsconfig',
-        id: 'content-mappers',
-        option: 'contentMappers',
-        value: parsed.contentMappers,
-        title: 'contentMappers requires TypeScript 7.1+',
-        reason: ts7
+      pushTs71Finding(
+        'content-mappers',
+        'contentMappers',
+        parsed.contentMappers,
+        'contentMappers requires TypeScript 7.1+',
+        ts7
           ? '`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript 7.0 ignores top-level `contentMappers` and rejects `--runExternalCode`.'
           : '`contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript <7.0 ignores top-level `contentMappers`.',
-        fix: 'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.',
-        severity: ts7 ? 'conflict' : 'warning',
-        warningNote: '',
-        file: rel,
-        line: loc.line,
-        column: loc.column,
-        helpUri: TS71_HELP,
-      });
+        'Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.2`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.',
+        ts7 ? 'conflict' : 'warning'
+      );
     }
   }
 
@@ -1030,7 +1048,7 @@ function verifyTsconfigFix(beforeText, afterText, baseUrlValue, opts = {}) {
   }
 
   const inheritedOpts = opts.inheritedOptions || {};
-  const evalCtx = Object.assign({ ts7: true, ts71: true, tsVersion: '7.1.1-rc' }, opts.ctx || {});
+  const evalCtx = Object.assign({ ts7: true, ts71: true, tsVersion: '7.1.2' }, opts.ctx || {});
   const beforeEval = evaluateTsconfig(
     {
       options: Object.assign({}, inheritedOpts, beforeOpts),

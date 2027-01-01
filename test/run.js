@@ -64,10 +64,11 @@ function runCli(argv) {
 function spawnCli(args, opts = {}) {
   return spawnSync(process.execPath, [CLI_PATH, ...args], { encoding: 'utf8', ...opts });
 }
-function spawnAction(env, script = ACTION_PATH) {
+function spawnAction(env, script = ACTION_PATH, opts = {}) {
   return spawnSync(process.execPath, [script], {
     encoding: 'utf8',
     env: Object.assign({}, process.env, env),
+    ...opts,
   });
 }
 
@@ -744,9 +745,14 @@ test('shipped db has generatedAt + 25 entries, all with ts7Status', () => {
     assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(doc.packages[n].checkedAt), n);
   }
 });
-test('shipped db seeds no ts7Ready (truthful as of 2026-07-29)', () => {
+test('shipped db only sets ts7Ready for bounded ranges admitting 7.x', () => {
   for (const [n, e] of Object.entries(core.builtinDb)) {
-    assert.strictEqual(e.ts7Ready, undefined, `${n} must not invent a ts7Ready`);
+    if (n === 'svelte-check') {
+      assert.strictEqual(e.ts7Ready, '>=4.8.0');
+      assert.strictEqual(e.ts7Status, 'supported');
+    } else {
+      assert.strictEqual(e.ts7Ready, undefined, `${n} must not invent a ts7Ready`);
+    }
   }
 });
 
@@ -1150,15 +1156,15 @@ section('v3.1: CLI');
 test('worked example prints exactly the two WARNING lines, exit 0', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked')]);
   assert.strictEqual(code, 0);
-  assert.ok(/\[installed tree\]\s+\(target: typescript 7\.1\.1-rc\)/.test(out), out);
+  assert.ok(/\[installed tree\]\s+\(target: typescript 7\.1\.2\)/.test(out), out);
   const warnings = out.split('\n').filter((l) => /^\s*WARNING:/.test(l));
   assert.deepStrictEqual(warnings.map((l) => l.trim()), [
-    'WARNING: @typescript-eslint/parser 8.67.0 — declares peerDependencies.typescript ">=4.8.4 <6.1.0", which excludes 7.1.1-rc',
-    'WARNING: svelte-check 4.7.5 — declares peerDependencies.typescript "^5.0.0 || ^6.0.0", which excludes 7.1.1-rc',
+    'WARNING: @typescript-eslint/parser 8.67.0 — declares peerDependencies.typescript ">=4.8.4 <6.1.0", which excludes 7.1.2',
+    'WARNING: svelte-check 4.7.5 — declares peerDependencies.typescript "^5.0.0 || ^6.0.0", which excludes 7.1.2',
   ]);
   assert.ok(/2 warning\(s\) — these will not resolve against TypeScript 7\./.test(out), out);
 });
-test('--target-ts 7.0.2 overrides the 7.1.1-rc default for peer scans', () => {
+test('--target-ts 7.0.2 overrides the 7.1.2 default for peer scans', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked'), '--target-ts', '7.0.2']);
   assert.strictEqual(code, 0);
   assert.ok(/\[installed tree\]\s+\(target: typescript 7\.0\.2\)/.test(out), out);
@@ -1179,7 +1185,7 @@ test('unbounded fixture prints no peer section, exit 0', () => {
 });
 test('optional peer says so in the message', () => {
   const { out } = runCli(['--dir', FIX('peer-optional')]);
-  assert.ok(/opt-peer-tool 2\.0\.0 — declares peerDependencies\.typescript "\^5\.0\.0", which excludes 7\.1\.1-rc \(optional peer — lower confidence; an optional peer does not always block an install\)/.test(out), out);
+  assert.ok(/opt-peer-tool 2\.0\.0 — declares peerDependencies\.typescript "\^5\.0\.0", which excludes 7\.1\.2 \(optional peer — lower confidence; an optional peer does not always block an install\)/.test(out), out);
 });
 test('--target-ts changes the target (5.4.5 satisfies both ranges)', () => {
   const { code, out } = runCli(['--dir', FIX('peer-worked'), '--target-ts', '5.4.5']);
@@ -2032,8 +2038,8 @@ runs:
 
 // ==================== v3.5: TypeScript 7.1 RC support ====================
 section('v3.5: TypeScript 7.1 target-version helpers');
-test('DEFAULT_TS_TARGET is 7.1.1-rc', () => {
-  assert.strictEqual(core.DEFAULT_TS_TARGET, '7.1.1-rc');
+test('DEFAULT_TS_TARGET is 7.1.2', () => {
+  assert.strictEqual(core.DEFAULT_TS_TARGET, '7.1.2');
 });
 test('isTs71Version: 7.1.0-beta.* and 7.1.1-rc are 7.1+, 7.0.2 and 6.x are not', () => {
   assert.strictEqual(core.isTs7Version('7.1.0-beta.1'), true);
@@ -2207,17 +2213,21 @@ test('SARIF for ts71-vue-mapper: error on 7.0.2, note on 7.1.1-rc at exact line'
 });
 
 section('v3.5: db refresh & version labels');
-test('db.json refreshed to 2026-12-05 -> dbStaleness stale: false (days: 0)', () => {
-  assert.strictEqual(core.dbDoc.generatedAt, '2026-12-05');
+test('db.json refreshed to 2027-01-01 -> dbStaleness stale: false (days: 0)', () => {
+  assert.strictEqual(core.dbDoc.generatedAt, '2027-01-01');
   for (const [name, entry] of Object.entries(core.builtinDb)) {
-    assert.strictEqual(entry.checkedAt, '2026-12-05', name);
+    assert.strictEqual(entry.checkedAt, '2027-01-01', name);
   }
-  const stale = core.dbStaleness(core.dbDoc.generatedAt, Date.parse('2026-12-05'));
-  assert.deepStrictEqual(stale, { stale: false, generatedAt: '2026-12-05', days: 0 });
+  const stale = core.dbStaleness(core.dbDoc.generatedAt, Date.parse('2027-01-01'));
+  assert.deepStrictEqual(stale, { stale: false, generatedAt: '2027-01-01', days: 0 });
   assert.ok(/contentMappers|@vue\/content-mapper/.test(core.builtinDb['vue-tsc'].fix));
   assert.ok(/typescript\/sync/.test(core.builtinDb['typescript-eslint'].reason));
+  assert.ok(/8\.79\.0/.test(core.builtinDb['typescript-eslint'].reason));
   assert.ok(/typescript\/sync/.test(core.builtinDb['ts-morph'].reason));
   assert.ok(/typescript\/sync/.test(core.builtinDb.tsup.reason));
+  assert.strictEqual(core.builtinDb['svelte-check'].ts7Ready, '>=4.8.0');
+  assert.strictEqual(core.builtinDb['svelte-check'].ts7Status, 'supported');
+  assert.strictEqual(core.builtinDb['ts-loader'].ts7Ready, undefined);
 });
 test('report & SARIF labels match 7.1+ vs 7.0', () => {
   const r71 = core.analyze({ devDependencies: { typescript: '^7.1.1-rc', 'ts-morph': '^28.0.0' } });
@@ -2631,6 +2641,370 @@ test('CLI --probe-bin + --probe-baseline computes differential zero-emit deltas 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// -------------------- v3.7: TS 7.1 GA, disableDynamicImportExtensionRewriting & Action probe --------------------
+section('v3.7: TS 7.1 GA & disableDynamicImportExtensionRewriting');
+
+function parseGhOutputs(text) {
+  const out = {};
+  const re = /^([^<\r\n]+)<<([^\r\n]+)\r?\n([\s\S]*?)\r?\n\2\r?$/gm;
+  let m;
+  while ((m = re.exec(text))) out[m[1]] = m[3];
+  return out;
+}
+
+test('disableDynamicImportExtensionRewriting: clean on 7.1+, conflict on 7.0.2/6.0.3, warning when unknown', () => {
+  const raw = '{\n  "compilerOptions": {\n    "strict": true,\n    "disableDynamicImportExtensionRewriting": true\n  }\n}\n';
+  const parsed = { options: { strict: true, disableDynamicImportExtensionRewriting: true }, raw };
+
+  assert.strictEqual(
+    tsc.evaluateTsconfig(parsed, { ts7: true, tsVersion: '7.1.2' }).findings.length,
+    0
+  );
+  assert.strictEqual(
+    tsc.evaluateTsconfig(parsed, { ts7: true, tsVersion: '7.1.0-beta' }).findings.length,
+    0
+  );
+
+  const on70 = tsc.evaluateTsconfig(parsed, { ts7: true, tsVersion: '7.0.2' }).findings;
+  assert.strictEqual(on70.length, 1);
+  assert.strictEqual(on70[0].id, 'disable-dynamic-import-extension-rewriting');
+  assert.strictEqual(on70[0].option, 'disableDynamicImportExtensionRewriting');
+  assert.strictEqual(on70[0].severity, 'conflict');
+  assert.strictEqual(on70[0].line, 4);
+  assert.strictEqual(on70[0].helpUri, 'https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/');
+  assert.ok(/7\.1\.2/.test(on70[0].fix));
+
+  const on70False = tsc.evaluateTsconfig(
+    { options: { strict: true, disableDynamicImportExtensionRewriting: false }, raw },
+    { ts7: true, tsVersion: '7.0.2' }
+  ).findings;
+  assert.strictEqual(on70False.length, 1);
+  assert.strictEqual(on70False[0].severity, 'conflict');
+
+  const on6 = tsc.evaluateTsconfig(parsed, { ts7: false, tsVersion: '6.0.3' }).findings;
+  assert.strictEqual(on6[0].severity, 'conflict');
+
+  const onUnknown = tsc.evaluateTsconfig(parsed, {}).findings;
+  assert.strictEqual(onUnknown[0].severity, 'warning');
+});
+
+test('CLI worked example: disableDynamicImportExtensionRewriting fails on 7.0.2, passes on 7.1.2', () => {
+  const dir = TMP('.tmp-ddier');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '7.0.2' } }),
+    'tsconfig.json': '{\n  "compilerOptions": {\n    "strict": true,\n    "disableDynamicImportExtensionRewriting": true\n  }\n}\n',
+  });
+  try {
+    const r70 = runCli(['--dir', dir, '--no-peers']);
+    assert.strictEqual(r70.code, 1, r70.out);
+    assert.ok(
+      /CONFLICT: disableDynamicImportExtensionRewriting — disableDynamicImportExtensionRewriting requires TypeScript 7\.1\+ \(tsconfig\.json:4\)/.test(r70.out),
+      r70.out
+    );
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ devDependencies: { typescript: '7.1.2' } })
+    );
+    const r71 = runCli(['--dir', dir, '--no-peers']);
+    assert.strictEqual(r71.code, 0, r71.out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('isTs71Version recognizes 7.1.2 and action.yml description stays under 125 chars', () => {
+  assert.strictEqual(core.isTs71Version('7.1.2'), true);
+  const actionYml = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
+  const descBlock = actionYml.match(/^description: >-\r?\n((?:  .+\r?\n)+)/m);
+  assert.ok(descBlock, 'action.yml description block present');
+  const desc = descBlock[1].trim().replace(/\r?\n\s+/g, ' ');
+  assert.ok(desc.length < 125, `action.yml description too long (${desc.length} chars): ${desc}`);
+});
+
+section('v3.7: Action native --probe wiring');
+
+test('action probe single, warn, probe-bin implicit enable, disabled, unavailable, explicit error, and SARIF', () => {
+  const dir = TMP('.tmp-action-probe');
+  const outFile = path.join(dir, 'gh-out.txt');
+  const sumFile = path.join(dir, 'gh-sum.txt');
+  const sarifFile = path.join(dir, 'out.sarif');
+  const mockBaseline = path.join(dir, 'fake-tsc6.js');
+  const mockTarget = path.join(dir, 'fake-tsgo.js');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ devDependencies: { typescript: '^7.1.2' } }),
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+    'fake-tsc6.js':
+      "if (process.argv.includes('--version')) { console.log('Version 6.0.3'); process.exit(0); }\n" +
+      "if (!process.argv.includes('--noEmit')) { console.error('missing --noEmit'); process.exit(2); }\n" +
+      "console.log('src/old.ts(2,1): error TS6133: Resolved unused var.');\n" +
+      'process.exit(1);\n',
+    'fake-tsgo.js':
+      "if (process.argv.includes('--version')) { console.log('Version 7.1.2'); process.exit(0); }\n" +
+      "if (!process.argv.includes('--noEmit')) { console.error('missing --noEmit'); process.exit(2); }\n" +
+      "console.log('src/app.ts(10,3): error TS2322: Type string is not assignable to number.');\n" +
+      'process.exit(1);\n',
+    'gh-out.txt': '',
+    'gh-sum.txt': '',
+  });
+  try {
+    // 1. probe: false spawns no compiler and reports disabled.
+    const disabled = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'false',
+        'INPUT_PROBE-BIN': '',
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: sumFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(disabled.status, 0, disabled.stdout + disabled.stderr);
+    const disabledOuts = parseGhOutputs(fs.readFileSync(outFile, 'utf8'));
+    assert.strictEqual(disabledOuts['probe-status'], 'disabled');
+    assert.strictEqual(disabledOuts['probe-added-count'], '0');
+    assert.strictEqual(disabledOuts['probe-resolved-count'], '0');
+
+    // 2. Worked example: probe: true with fake-tsgo + fake-tsc6.
+    fs.writeFileSync(outFile, '');
+    fs.writeFileSync(sumFile, '');
+    const ran = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': './fake-tsgo.js',
+        'INPUT_PROBE-BASELINE': './fake-tsc6.js',
+        'INPUT_SARIF-FILE': sarifFile,
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: sumFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(ran.status, 1, ran.stdout + ran.stderr);
+    assert.ok(
+      /::error file=src\/app\.ts,line=10,col=3::PROBE DELTA \[TS2322\]: Type string is not assignable to number\./.test(
+        ran.stdout
+      ),
+      ran.stdout
+    );
+    const ranOuts = parseGhOutputs(fs.readFileSync(outFile, 'utf8'));
+    assert.strictEqual(ranOuts['probe-status'], 'ran');
+    assert.strictEqual(ranOuts['probe-added-count'], '1');
+    assert.strictEqual(ranOuts['probe-resolved-count'], '1');
+    const summary = fs.readFileSync(sumFile, 'utf8');
+    assert.ok(/Probe: \*\*ran\*\* \(1 added, 1 resolved\)\./.test(summary), summary);
+    const sarifDoc = JSON.parse(fs.readFileSync(sarifFile, 'utf8'));
+    const probeFinding = sarifDoc.runs[0].results.find((x) => x.ruleId === 'ts7-compat/probe/TS2322');
+    assert.ok(probeFinding, JSON.stringify(sarifDoc.runs[0].results));
+    assert.strictEqual(probeFinding.locations[0].physicalLocation.artifactLocation.uri, 'src/app.ts');
+    assert.strictEqual(probeFinding.locations[0].physicalLocation.region.startLine, 10);
+    assert.strictEqual(probeFinding.locations[0].physicalLocation.region.startColumn, 3);
+
+    // 3. mode: warn + implicit probe via probe-bin alone -> ::warning, exit 0.
+    fs.writeFileSync(outFile, '');
+    const warned = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'warn',
+        INPUT_PEERS: 'false',
+        'INPUT_PROBE-BIN': mockTarget,
+        'INPUT_PROBE-BASELINE': mockBaseline,
+        GITHUB_OUTPUT: outFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(warned.status, 0, warned.stdout + warned.stderr);
+    assert.ok(
+      /::warning file=src\/app\.ts,line=10,col=3::PROBE DELTA \[TS2322\]:/.test(warned.stdout),
+      warned.stdout
+    );
+    assert.strictEqual(parseGhOutputs(fs.readFileSync(outFile, 'utf8'))['probe-status'], 'ran');
+
+    // 4. Missing explicit probe-bin -> probe-status=error, exit 1.
+    fs.writeFileSync(outFile, '');
+    const bad = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'warn',
+        INPUT_PEERS: 'false',
+        'INPUT_PROBE-BIN': './does-not-exist-tsgo',
+        GITHUB_OUTPUT: outFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(bad.status, 1, bad.stdout + bad.stderr);
+    assert.strictEqual(parseGhOutputs(fs.readFileSync(outFile, 'utf8'))['probe-status'], 'error');
+
+    // 5. Missing tsconfig -> non-fatal unavailable notice, exit 0.
+    const noTs = path.join(dir, 'no-ts');
+    writeTree(noTs, { 'package.json': JSON.stringify({ devDependencies: { typescript: '^7.1.2' } }) });
+    fs.writeFileSync(outFile, '');
+    const unavail = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': 'no-ts',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        GITHUB_OUTPUT: outFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(unavail.status, 0, unavail.stdout + unavail.stderr);
+    assert.ok(/::notice::ts7-compat-guard probe not run \(unavailable\):/.test(unavail.stdout), unavail.stdout);
+    const unavailOuts = parseGhOutputs(fs.readFileSync(outFile, 'utf8'));
+    assert.strictEqual(unavailOuts['probe-status'], 'unavailable');
+    assert.strictEqual(unavailOuts['probe-added-count'], '0');
+    assert.strictEqual(unavailOuts['probe-resolved-count'], '0');
+
+    // 6. Compiler crashes with no parseable diagnostics -> probe-status=error, fail exits 1, warn exits 0.
+    writeTree(dir, {
+      'crash-tsgo.js':
+        "if (process.argv.includes('--version')) { console.log('Version 7.1.2'); process.exit(0); }\n" +
+        "console.error('fatal: unexpected compiler crash');\n" +
+        'process.exit(2);\n',
+    });
+    fs.writeFileSync(outFile, '');
+    const crashFail = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': './crash-tsgo.js',
+        GITHUB_OUTPUT: outFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(crashFail.status, 1, crashFail.stdout + crashFail.stderr);
+    assert.strictEqual(parseGhOutputs(fs.readFileSync(outFile, 'utf8'))['probe-status'], 'error');
+    const crashWarn = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'warn',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': './crash-tsgo.js',
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(crashWarn.status, 0, crashWarn.stdout + crashWarn.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('action recursive probe sums added/resolved counts and writes SARIF for monorepo packages', () => {
+  const dir = TMP('.tmp-action-probe-mono');
+  const outFile = path.join(dir, 'gh-out.txt');
+  const sumFile = path.join(dir, 'gh-sum.txt');
+  const sarifFile = path.join(dir, 'mono.sarif');
+  const mockTarget = path.join(dir, 'fake-tsgo.js');
+  const mockBaseline = path.join(dir, 'fake-tsc6.js');
+  writeTree(dir, {
+    'package.json': JSON.stringify({ name: 'root', private: true }),
+    'packages/a/package.json': JSON.stringify({ name: 'a', devDependencies: { typescript: '^7.1.2' } }),
+    'packages/a/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+    'packages/b/package.json': JSON.stringify({ name: 'b', devDependencies: { typescript: '^7.1.2' } }),
+    'packages/b/tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
+    'fake-tsc6.js':
+      "if (process.argv.includes('--version')) { console.log('Version 6.0.3'); process.exit(0); }\n" +
+      "if (process.cwd().endsWith('b')) { console.log('src/old.ts(1,1): error TS6133: Unused.'); process.exit(1); }\n" +
+      'process.exit(0);\n',
+    'fake-tsgo.js':
+      "if (process.argv.includes('--version')) { console.log('Version 7.1.2'); process.exit(0); }\n" +
+      "if (process.cwd().endsWith('a')) { console.log('src/a.ts(3,2): error TS2322: Bad A.'); process.exit(1); }\n" +
+      "if (process.cwd().endsWith('b')) { console.log('src/b.ts(7,4): error TS2591: Bad B.'); console.log('src/b.ts(8,1): warning TS9999: Warn B.'); process.exit(1); }\n" +
+      'process.exit(0);\n',
+    'gh-out.txt': '',
+    'gh-sum.txt': '',
+  });
+  try {
+    const r = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_RECURSIVE: 'true',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': mockTarget,
+        'INPUT_PROBE-BASELINE': mockBaseline,
+        'INPUT_SARIF-FILE': sarifFile,
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: sumFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.ok(/::error file=packages\/a\/src\/a\.ts,line=3,col=2::PROBE DELTA \[TS2322\]: Bad A\./.test(r.stdout), r.stdout);
+    assert.ok(/::error file=packages\/b\/src\/b\.ts,line=7,col=4::PROBE DELTA \[TS2591\]: Bad B\./.test(r.stdout), r.stdout);
+    assert.ok(/::warning file=packages\/b\/src\/b\.ts,line=8,col=1::PROBE DELTA \[TS9999\]: Warn B\./.test(r.stdout), r.stdout);
+    const outs = parseGhOutputs(fs.readFileSync(outFile, 'utf8'));
+    assert.strictEqual(outs['probe-status'], 'ran');
+    assert.strictEqual(outs['probe-added-count'], '3');
+    assert.strictEqual(outs['probe-resolved-count'], '1');
+    const summary = fs.readFileSync(sumFile, 'utf8');
+    assert.ok(/Probe: \*\*ran\*\* \(3 added, 1 resolved\)\./.test(summary), summary);
+    const s = JSON.parse(fs.readFileSync(sarifFile, 'utf8'));
+    const uris = s.runs[0].results.filter((x) => x.ruleId.startsWith('ts7-compat/probe/')).map((x) => x.locations[0].physicalLocation.artifactLocation.uri).sort();
+    assert.deepStrictEqual(uris, ['packages/a/src/a.ts', 'packages/b/src/b.ts', 'packages/b/src/b.ts']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+if (fs.existsSync(DIST)) {
+  section('v3.7: bundled dist');
+  test('dist bundle exposes probe inputs/outputs and disableDynamicImportExtensionRewriting', () => {
+    const dir = TMP('.tmp-dist-v37');
+    const outFile = path.join(dir, 'gh-out.txt');
+    const sarifFile = path.join(dir, 'dist.sarif');
+    writeTree(dir, {
+      'package.json': JSON.stringify({ devDependencies: { typescript: '7.0.2' } }),
+      'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, disableDynamicImportExtensionRewriting: true } }),
+      'fake-tsgo.js':
+        "if (process.argv.includes('--version')) { console.log('Version 7.1.2'); process.exit(0); }\n" +
+        "console.log('src/app.ts(10,3): error TS2322: Dist probe error.');\n" +
+        'process.exit(1);\n',
+      'gh-out.txt': '',
+    });
+    try {
+      const r = spawnAction(
+        {
+          'INPUT_PACKAGE-DIR': '.',
+          INPUT_MODE: 'fail',
+          INPUT_PEERS: 'false',
+          INPUT_PROBE: 'true',
+          'INPUT_PROBE-BIN': './fake-tsgo.js',
+          'INPUT_SARIF-FILE': sarifFile,
+          GITHUB_OUTPUT: outFile,
+        },
+        DIST,
+        { cwd: dir }
+      );
+      assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+      assert.ok(/disableDynamicImportExtensionRewriting/.test(r.stdout), r.stdout);
+      assert.ok(/::error file=src\/app\.ts,line=10,col=3::PROBE DELTA \[TS2322\]: Dist probe error\./.test(r.stdout), r.stdout);
+      const outs = parseGhOutputs(fs.readFileSync(outFile, 'utf8'));
+      assert.strictEqual(outs['probe-status'], 'ran');
+      assert.strictEqual(outs['probe-added-count'], '1');
+      assert.strictEqual(outs['probe-resolved-count'], '0');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 // -------------------- summary --------------------
 Promise.all(pending).then(() => {

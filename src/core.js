@@ -24,9 +24,9 @@ const SHIM_HELP_URI = 'https://devblogs.microsoft.com/typescript/announcing-type
 const STALE_DB_DAYS = 60;
 
 // Default TypeScript version the installed-tree peer scan (and explicit
-// --target-ts fallback) tests against: the npm dist-tag `rc` (7.1.1-rc,
-// released 2026-12-04). Overridable with --target-ts.
-const DEFAULT_TS_TARGET = '7.1.1-rc';
+// --target-ts fallback) tests against: the npm dist-tag `latest` (7.1.2,
+// released 2026-12-17). Overridable with --target-ts.
+const DEFAULT_TS_TARGET = '7.1.2';
 // A version far above anything real: a range that admits it has no upper bound.
 // (Same probe as db --check — the bounded-range doctrine has one definition.)
 const UNBOUNDED_PROBE = '9999.9999.9999';
@@ -132,8 +132,8 @@ function isTs7Version(v) {
 }
 
 /**
- * Version-level TS 7.1+ test, prerelease-inclusive (7.1.0-beta.* and 7.1.1-rc
- * count as TypeScript 7.1+). node-semver orders 7.1.0-beta below 7.1.0 even
+ * Version-level TS 7.1+ test, prerelease-inclusive (7.1.0-beta.*, 7.1.1-rc,
+ * and 7.1.2 count as TypeScript 7.1+). node-semver orders 7.1.0-beta below 7.1.0 even
  * with includePrerelease, so check major/minor directly as well.
  */
 function isTs71Version(v) {
@@ -410,7 +410,7 @@ function isUnboundedRange(range) {
  * TS6 API shim are excluded.
  *
  * @param {string[]} nodeModulesDirs directories that may contain a node_modules
- * @param {string} [targetVersion] exact version to test ranges against (default 7.1.1-rc)
+ * @param {string} [targetVersion] exact version to test ranges against (default 7.1.2)
  * @param {object} [opts]
  * @param {Set<string>} [opts.seen] shared realpath set (dedupes across packages in a monorepo scan)
  * @param {number} [opts.maxDepth] nested node_modules depth bound

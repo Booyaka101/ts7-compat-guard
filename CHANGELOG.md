@@ -4,6 +4,51 @@ All notable changes to `ts7-compat-guard` are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [3.7.0] - 2027-01-01
+
+Promotes TypeScript 7.1 GA (`7.1.2`, released 2026-12-17) as the default target,
+adds the 7.1-gated `disableDynamicImportExtensionRewriting` tsconfig rule,
+refreshes the readiness ledger from npm metadata, and exposes native `--probe`
+delta diagnostics in the GitHub Action.
+
+### Added
+- **`disableDynamicImportExtensionRewriting` rule (`src/tsconfig.js`, `scripts/tsc-probe.js`)**:
+  clean on TypeScript 7.1+ (`>=7.1.0`), `conflict` on known pre-7.1 versions
+  (`6.x`, `7.0.x`), and `warning` when the TypeScript version is unknown.
+  Uses `locateKey` and links to the TypeScript 7.1 GA announcement. Verified
+  against real `tsc@6.0.3`, `tsc@7.0.2`, and `tsc@7.1.2` in `scripts/tsc-probe.js`.
+- **GitHub Action native probe wiring (`action.yml`, `src/action.js`, `dist/action.js`)**:
+  added `probe` (default `'false'`), `probe-bin`, and `probe-baseline` inputs
+  and `probe-status` (`'ran' | 'unavailable' | 'disabled' | 'error'`),
+  `probe-added-count`, and `probe-resolved-count` outputs for both single and
+  recursive runs. Emits inline `PROBE DELTA [<code>]: <message>` annotations
+  (`::error` in fail mode for error diagnostics, `::warning` in warn mode or
+  for non-error diagnostics), appends probe results to `GITHUB_STEP_SUMMARY`,
+  fails `mode: fail` on runtime probe errors (and always fails on missing
+  explicit `probe-bin`), and serializes delta findings into `sarif-file`.
+- **6 new tests** (279 total) covering `DEFAULT_TS_TARGET === '7.1.2'`,
+  `disableDynamicImportExtensionRewriting`, the refreshed `src/db.json`, and
+  single/recursive/warn/disabled/unavailable/error/crash Action probe runs
+  plus the rebuilt `dist/action.js` bundle.
+
+### Changed
+- **Default target promoted to `7.1.2`**: updated `DEFAULT_TS_TARGET` in
+  `src/core.js`, `TS71_HELP` in `src/tsconfig.js` to the GA post
+  (`announcing-typescript-7-1/`), and default-target strings and fix hints across
+  `src/cli.js`, `src/probe.js`, `src/action.js`, `action.yml`,
+  `src/tsconfig.js`, `scripts/tsc-probe.js`, and `README.md`. Extracted a local
+  `pushTs71Finding` helper in `src/tsconfig.js` for the TS 7.1-gated rules.
+- **Readiness ledger refreshed to `2027-01-01` (`src/db.json`)**: updated
+  `generatedAt` and all 25 `checkedAt` timestamps from live `db --check`
+  results. Marked `svelte-check` as `ts7Ready: ">=4.8.0"`,
+  `ts7Status: "supported"` (bounded peer range `^5.0.0 || ^6.0.0 || ^7.1.0`,
+  experimental TS 7.1 content mapper support; 7.0.x remains excluded). Updated
+  notes for `@angular/compiler-cli` (`22.3.4`), `svelte-language-server`
+  (`0.19.3`), `ts-morph` (`29.1.1`), `ts-jest` (`29.4.16`),
+  `typescript-eslint` family (`8.79.0`, still peering `>=4.8.4 <6.1.0`), and
+  `ts-loader` (`10.0.1`, unbounded `>=7.1.2 || >=7.2.0-0`; left without
+  `ts7Ready` pending manual check).
+
 ## [3.6.0] - 2026-12-20
 
 Adds the verified JSONC-preserving `--fix-tsconfig` codemod and opt-in

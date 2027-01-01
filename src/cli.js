@@ -51,7 +51,7 @@ Options:
   --db <path>         Path to a JSON file of extra db entries to merge
                       ({ "pkg": { "reason", "fix" } })
   --target-ts <v>     Target TypeScript version for the installed-tree peer scan
-                      and target-specific tsconfig checks (exact version; default: 7.1.1-rc)
+                      and target-specific tsconfig checks (exact version; default: 7.1.2)
   --strict-peers      Promote installed-tree peer findings from warning to
                       conflict (they then fail --mode fail). Off by default: a
                       bounded peer range excluding 7.x proves an install-time
@@ -182,7 +182,7 @@ function parseArgs(argv) {
   }
   if (opts.targetTs != null && !require('semver').valid(String(opts.targetTs).trim())) {
     throw new UsageError(
-      `--target-ts must be an exact semver version like 7.1.1-rc, got '${opts.targetTs}'`
+      `--target-ts must be an exact semver version like 7.1.2, got '${opts.targetTs}'`
     );
   }
   return opts;

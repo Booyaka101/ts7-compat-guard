@@ -24,11 +24,11 @@
 
 **TypeScript 7 (7.0 & 7.1) / tsgo readiness scanner.** Tells you what in your repo will break when you move to the native Go compiler, **before** it breaks your build, from `package.json`, lockfiles, `node_modules/*/package.json`, and `tsconfig.json` alone.
 
-TypeScript 7.0 shipped GA on **2026-07-08** (the native Go rewrite, "tsgo", ~10x faster, without a programmatic Compiler API). TypeScript 7.1 RC (`7.1.1-rc`, **2026-12-04**) restores modular Compiler APIs (`typescript/sync`, `typescript/async`, `typescript/fs`, `typescript/ast`), introduces native `contentMappers` (requiring `tsc --runExternalCode`), and stabilizes `--target es2026`. `ts7-compat-guard` runs completely offline during normal scans, never parses `.ts` source files, and ships as an **`npx` CLI**, a **fail-the-build GitHub Action**, and **SARIF 2.1.0** output. The only command that touches the network is the opt-in `db --check`.
+TypeScript 7.0 shipped GA on **2026-07-08** (the native Go rewrite, "tsgo", ~10x faster, without a programmatic Compiler API). TypeScript 7.1 GA (`7.1.2`, **2026-12-17**) restores modular Compiler APIs (`typescript/sync`, `typescript/async`, `typescript/fs`, `typescript/ast`), introduces native `contentMappers` (requiring `tsc --runExternalCode`), adds `--disableDynamicImportExtensionRewriting`, and stabilizes `--target es2026`. `ts7-compat-guard` runs completely offline during normal scans, never parses `.ts` source files, and ships as an **`npx` CLI**, a **fail-the-build GitHub Action**, and **SARIF 2.1.0** output. The only command that touches the network is the opt-in `db --check`.
 
 Since **v3**, the database is a **dated readiness ledger**, not a name blacklist: each entry can carry `ts7Ready` (the release range that actually supports TS7), so repos whose tools have caught up get a green **notice** instead of a stale conflict. Both documented [`@typescript/typescript6`](https://www.npmjs.com/package/@typescript/typescript6) shim layouts are first-class and downgrade Compiler-API conflicts to warnings (removed tsconfig options are never downgraded).
 
-Sources: [Announcing TypeScript 7.1 RC](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/) &middot; [Announcing TypeScript 7.1 Beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/) &middot; [Announcing TypeScript 7.0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) &middot; [TypeScript-Go decorators discussion #741](https://github.com/microsoft/typescript-go/discussions/741)
+Sources: [Announcing TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/) &middot; [Announcing TypeScript 7.1 Beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/) &middot; [Announcing TypeScript 7.0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) &middot; [TypeScript-Go decorators discussion #741](https://github.com/microsoft/typescript-go/discussions/741)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg" />
@@ -111,15 +111,15 @@ Only `conflict`-severity findings (something that will break under TS7) fail a `
 | --- | --- | --- |
 | **Effective TypeScript version** (v3.2): what will actually resolve, not what is declared | installed `node_modules/typescript` -> lockfile -> override pin -> declared range | drives every severity below; `undetermined` when none of the four can answer |
 | **Compiler-API dependencies**: 25 packages that embed the removed programmatic API | `package.json` + installed versions | `conflict` on TS7; `warning` on TS6/shim/partial; `notice` when installed version satisfies `ts7Ready` |
-| **Installed-tree peer scan** (v3.1): every installed package whose **bounded** `peerDependencies.typescript` range excludes the target TS (default `7.1.1-rc`) | `node_modules/**/package.json` (scoped, nested, pnpm `.pnpm` store) | `warning` (never fails); `conflict` with `--strict-peers` |
+| **Installed-tree peer scan** (v3.1): every installed package whose **bounded** `peerDependencies.typescript` range excludes the target TS (default `7.1.2`) | `node_modules/**/package.json` (scoped, nested, pnpm `.pnpm` store) | `warning` (never fails); `conflict` with `--strict-peers` |
 | **TS6 API shim**: `@typescript/typescript6`, both documented layouts | `package.json` | advisory line; downgrades Compiler-API conflicts to `warning` |
-| **Removed & 7.1-gated tsconfig options**: 20 removed options + `references.prepend`, plus `contentMappers` and `es2026` before 7.1, with exact line numbers | `tsconfig.json` | `conflict` on TS7 (or 5.5+ / `<7.1` where `tsc` already rejects); `warning` on `<7.0` for 7.0-only removals and `contentMappers` |
+| **Removed & 7.1-gated tsconfig options**: 20 removed options + `references.prepend`, plus `contentMappers`, `es2026`, and `disableDynamicImportExtensionRewriting` before 7.1, with exact line numbers | `tsconfig.json` | `conflict` on TS7 (or 5.5+ / `<7.1` where `tsc` already rejects); `warning` on `<7.0` for 7.0-only removals and `contentMappers` |
 | **Behavioural advisories**: `strict` default, `emitDecoratorMetadata`, `ignoreDeprecations`, `types`, `contentMappers` (`--runExternalCode`) | `tsconfig.json` (+ dep context) | `advisory` (never fails) |
 
 Two areas still bite hardest on upgrade:
 
 1. **Legacy Compiler-API tools.** Every tool that embeds the pre-7.0 monolithic Compiler API (Vue/Volar, `vue-tsc`, Astro, Svelte, Angular template checking, `ts-node`, `ts-morph`, `typescript-eslint`, `ts-jest`, `typedoc`, `tsup`) fails on 7.0 and needs a TS 7.1+ migration (e.g. `@vue/content-mapper` for `vue-tsc`, or updated releases targeting `typescript/sync` and `typescript/async`).
-2. **`tsconfig.json` compatibility.** Options removed in 7.0 (`baseUrl`, `target: es5`, legacy `module` / `moduleResolution`, `esModuleInterop: false`, and more) are hard errors, `strict` is on by default, and 7.1 features (`contentMappers`, `target`/`lib: "es2026"`) break when targeting 7.0.x or fail on CLI `tsc` without `--runExternalCode`.
+2. **`tsconfig.json` compatibility.** Options removed in 7.0 (`baseUrl`, `target: es5`, legacy `module` / `moduleResolution`, `esModuleInterop: false`, and more) are hard errors, `strict` is on by default, and 7.1 features (`contentMappers`, `target`/`lib: "es2026"`, `disableDynamicImportExtensionRewriting`) break when targeting 7.0.x or fail on CLI `tsc` without `--runExternalCode`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
@@ -192,7 +192,7 @@ The 0.64% package-level rate is why the peer scan ships as a default-on **warnin
 | `--mode fail\|warn` | `fail` | `fail` -> exit 1 on a build-breaking conflict; `warn` -> always exit 0 |
 | `--ignore <list>` | | Comma-separated package names to exclude from conflicts |
 | `--db <path>` | | JSON of extra `{ "pkg": { "reason", "fix" } }` entries to merge |
-| `--target-ts <v>` | `7.1.1-rc` | Exact TypeScript version for the installed-tree peer scan and target-specific tsconfig checks (`contentMappers`, `es2026`) |
+| `--target-ts <v>` | `7.1.2` | Exact TypeScript version for the installed-tree peer scan and target-specific tsconfig checks (`contentMappers`, `es2026`, `disableDynamicImportExtensionRewriting`) |
 | `--strict-peers` | off | Promote installed-tree peer findings from `warning` to `conflict` (they then fail `--mode fail`) |
 | `--strict-undetermined` | off | Treat an undetermined TypeScript version (unresolvable spec, nothing installed, no lockfile entry) as TypeScript 7, so Compiler-API conflicts and removed tsconfig options fail instead of passing |
 | `--no-peers` | | Skip the installed-tree peer scan |
@@ -210,7 +210,7 @@ The 0.64% package-level rate is why the peer scan ships as a default-on **warnin
 | Code | When |
 | --- | --- |
 | `0` | No build-breaking conflicts (or `--mode warn`). Warnings, notices, advisories, and installed-tree peer findings (without `--strict-peers`) do **not** fail. |
-| `1` | A Compiler-API dependency (not TS7-ready, no shim), or a removed tsconfig option on TS7, or a 7.1-only tsconfig option (`contentMappers`, `es2026`) before 7.1, or an option TypeScript 5.5 already removed on 5.5 or later, or an installed-tree peer finding under `--strict-peers`, or an undetermined version under `--strict-undetermined` (`--mode fail`). |
+| `1` | A Compiler-API dependency (not TS7-ready, no shim), or a removed tsconfig option on TS7, or a 7.1-only tsconfig option (`contentMappers`, `es2026`, `disableDynamicImportExtensionRewriting`) before 7.1, or an option TypeScript 5.5 already removed on 5.5 or later, or an installed-tree peer finding under `--strict-peers`, or an undetermined version under `--strict-undetermined` (`--mode fail`). |
 | `2` | Usage / runtime error (e.g. no `package.json`, invalid `--target-ts`). |
 
 > **Breaking change in v3:** a repo whose flagged dependencies satisfy their `ts7Ready` range, or which has the `@typescript/typescript6` shim installed, now exits **0** where v2 exited 1. Removed tsconfig options still exit 1.
@@ -327,12 +327,12 @@ Against TypeScript 7.0.2 (`--target-ts 7.0.2`, exit 1):
   [tsconfig.json]  (target: typescript 7.0.2)
   CONFLICT: contentMappers - contentMappers requires TypeScript 7.1+ (tsconfig.json:8)
     Reason: `contentMappers` requires TypeScript 7.1+ (with `tsc --runExternalCode`); TypeScript 7.0 ignores top-level `contentMappers` and rejects `--runExternalCode`.
-    Fix: Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.1-rc`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.
+    Fix: Upgrade `typescript` to `>=7.1.0-beta` (e.g. `7.1.2`) and run `tsc --noEmit --runExternalCode`, or keep your framework checker until you upgrade.
 
   1 conflict(s) - type-checking/builds will break under TypeScript 7.
 ```
 
-Against TypeScript 7.1 RC (`--target-ts 7.1.1-rc`, exit 0):
+Against TypeScript 7.1 GA (`--target-ts 7.1.2`, exit 0):
 
 ```text
 === TypeScript 7.0 / tsgo Readiness ===
@@ -374,7 +374,7 @@ With either layout present, the scan prints `TS6 API shim present`, downgrades e
 
 ### Installed-tree peer scan rules (v3.1)
 
-Enumerates every `node_modules/<pkg>/package.json` (scoped packages, depth-bounded nested `node_modules`, and pnpm's `.pnpm` store with realpath deduplication) and reports bounded `peerDependencies.typescript` ranges excluding `--target-ts` (default `7.1.1-rc`):
+Enumerates every `node_modules/<pkg>/package.json` (scoped packages, depth-bounded nested `node_modules`, and pnpm's `.pnpm` store with realpath deduplication) and reports bounded `peerDependencies.typescript` ranges excluding `--target-ts` (default `7.1.2`):
 
 - `>=4.8.4 <6.1.0` (bounded, excludes 7.0.2) -> finding. Verified: `@typescript-eslint/parser@8.67.0` (2026-08-11).
 - `^5.0.0 || ^6.0.0` (bounded compound, excludes 7.0.2) -> finding. Verified: `svelte-check@4.7.5` (2026-08-11).
@@ -394,7 +394,7 @@ Measured corpus (2026-08-11): hono, ky, got, execa, chalk, fastify, axios, node-
    - `npm:` alias targets are resolved the same way; workspace packages without `typescript` inherit the root spec. TS7 is flagged at `>= 7.0.0`.
 2. Cross-reference dependencies against `src/db.json` using installed version when present, else minimum of declared range.
 3. Satisfies `ts7Ready` -> **notice**; `ts7Status: "partial"` -> **warning**; otherwise **conflict** on TS7 (downgraded to **warning** with TS6 shim) or **warning** on TS6.
-4. Scan installed tree for bounded `peerDependencies.typescript` exclusions (default `7.1.1-rc`) -> **warning** (`conflict` with `--strict-peers`). Already-reported curated entries are not repeated.
+4. Scan installed tree for bounded `peerDependencies.typescript` exclusions (default `7.1.2`) -> **warning** (`conflict` with `--strict-peers`). Already-reported curated entries are not repeated.
 5. Read `tsconfig.json` (JSONC + relative `extends`); flag removed options, `contentMappers` / `es2026` target mismatches, and derive advisories. Removed options are never downgraded by the shim.
 
 Non-semver specs (`latest`, `*`, git/file URLs, `workspace:`, `catalog:`) resolve from the installed tree or lockfile. When nothing can prove the version, the scan reports `status: "undetermined"` and exits `0` (invert with `--strict-undetermined`). Prerelease installed versions are compared with `includePrerelease`. Ambiguous or malformed lockfiles fall back to the next source down without throwing.
@@ -411,14 +411,15 @@ Each reported with its exact line (`conflict` on TS7 / `warning` on TS6):
 
 `target: es3` and everything from `out` onwards were already removed in TypeScript 5.5, so TypeScript 6 rejects them too (`conflict`, not `warning`), except flags set to `false` (or `importsNotUsedAsValues: "remove"`), which 6.x still accepts. `prepend` is rejected by 5.5 through 6.x, while 7.0 accepts and ignores it (`warning`).
 
-`scripts/tsc-probe.js` (`npm run probe:tsc`) verifies every rule against real TypeScript 6 (`6.0.3`) and TypeScript 7 (`7.1.1-rc` by default, or `7.0.2`), failing if the guard's severity ever disagrees with `tsc`.
+`scripts/tsc-probe.js` (`npm run probe:tsc`) verifies every rule against real TypeScript 6 (`6.0.3`) and TypeScript 7 (`7.1.2` by default, or `7.0.2`), failing if the guard's severity ever disagrees with `tsc`.
 
 JSONC (comments + trailing commas) is parsed correctly, and relative `extends` chains are followed so inherited options and `contentMappers` are caught.
 
-### TypeScript 7.1 options (`contentMappers` and `es2026`)
+### TypeScript 7.1 options (`contentMappers`, `es2026`, and `disableDynamicImportExtensionRewriting`)
 
-- **`contentMappers`**: top-level array preserved across relative `extends` chains. Targeting `7.0.x` emits a `conflict`; targeting `< 7.0` emits a `warning`; targeting `7.1+` (`7.1.0-beta.*`, `7.1.1-rc`) emits an **advisory** noting that CLI `tsc` requires `--runExternalCode` (`TS18068`).
+- **`contentMappers`**: top-level array preserved across relative `extends` chains. Targeting `7.0.x` emits a `conflict`; targeting `< 7.0` emits a `warning`; targeting `7.1+` (`7.1.0-beta.*`, `7.1.1-rc`, `7.1.2`) emits an **advisory** noting that CLI `tsc` requires `--runExternalCode` (`TS18068`).
 - **`target: "es2026"` / `lib: ["es2026"]`**: valid on `7.1+` (zero findings), `conflict` when targeting `7.0.x` or `6.x` (`TS6046`), `warning` when version is unknown.
+- **`disableDynamicImportExtensionRewriting`**: valid on `7.1+` (zero findings), `conflict` when targeting `7.0.x` or `6.x` (unknown compiler option), `warning` when version is unknown.
 
 ### Advisories (never fail the build)
 
@@ -446,18 +447,20 @@ Measured 2026-07-29, 7 of the 25 covered packages declare unbounded peer ranges 
 
 <details><summary><strong>Covered dependencies (25 packages)</strong></summary>
 
-25 packages, each carrying `reason`, `fix`, `ts7Status` (`none` | `partial` | `supported`), optional `ts7Ready` range, `source` URL, and `checkedAt` date. **As of 2026-12-05, none ships a stable bounded typescript peer range that admits 7.x** (`typescript-eslint` 8.73.0 added an experimental TS 7.1 IPC backend while 8.74.0 still peers `>=4.8.4 <6.1.0`; Vue's `@vue/content-mapper` is in alpha for `>=7.1.0-beta` while `vue-tsc` 3.4.0 remains Volar/Compiler-API based). Every curated entry truthfully reads `ts7Status: "none"`.
+25 packages, each carrying `reason`, `fix`, `ts7Status` (`none` | `partial` | `supported`), optional `ts7Ready` range, `source` URL, and `checkedAt` date. **As of 2027-01-01, `svelte-check` (`>=4.8.0`) is the only entry whose stable bounded typescript peer range admits 7.x** (`^5.0.0 || ^6.0.0 || ^7.1.0`, experimental TS 7.1 content mapper support; 7.0.x remains excluded). `ts-loader` v10 (`10.0.1`) declares `>=7.1.2 || >=7.2.0-0` (unbounded above, so kept without `ts7Ready` pending manual check), and `typescript-eslint` `8.79.0` still peers `>=4.8.4 <6.1.0`.
 
-| Package | TS7 status (checked 2026-12-05) |
+| Package | TS7 status (checked 2027-01-01) |
 | --- | --- |
 | `@vue/language-tools`, `volar`, `@volar/typescript`, `vue-tsc` | none (`@vue/content-mapper` alpha targets TS 7.1+) |
 | `@astrojs/language-server`, `@astrojs/check` | none |
-| `svelte-language-server`, `svelte-check` | none |
+| `svelte-language-server` | none |
+| `svelte-check` | supported (`>=4.8.0`, peer `^5.0.0 \|\| ^6.0.0 \|\| ^7.1.0`, experimental TS 7.1 content mapper) |
 | `@angular/compiler-cli` | none |
 | `@mdx-js/mdx` | none |
 | `ts-node`, `ts-morph` | none |
-| `typescript-eslint`, `@typescript-eslint/parser`, `@typescript-eslint/typescript-estree` | none (8.73+ adds experimental IPC backend; 8.74.0 peer range still excludes 7.x) |
-| `ts-loader`, `fork-ts-checker-webpack-plugin` | none |
+| `typescript-eslint`, `@typescript-eslint/parser`, `@typescript-eslint/typescript-estree` | none (8.73+ adds experimental IPC backend; 8.79.0 peer range still excludes 7.x) |
+| `ts-loader` | none (v10.0.1 targets `>=7.1.2 \|\| >=7.2.0-0`; unbounded upper peer, manual check) |
+| `fork-ts-checker-webpack-plugin` | none |
 | `rollup-plugin-typescript2`, `@rollup/plugin-typescript` | none |
 | `ts-jest` | none |
 | `@microsoft/api-extractor`, `typedoc`, `dts-bundle-generator`, `tsd` | none |
@@ -469,9 +472,9 @@ Extend via `src/db.json`, `--db`, or `.ts7guardrc.json`. Custom entries may carr
 
 <details><summary><strong>GitHub Action inputs, outputs &amp; runner requirements</strong></summary>
 
-**Inputs:** `package-dir`, `mode`, `recursive`, `ignore`, `sarif-file`, `config`, `target-ts`, `strict-peers`, `strict-undetermined`, `peers`.
+**Inputs:** `package-dir`, `mode`, `recursive`, `ignore`, `sarif-file`, `config`, `target-ts`, `strict-peers`, `strict-undetermined`, `peers`, `probe`, `probe-bin`, `probe-baseline`.
 
-**Outputs:** `ts7`, `ts-version`, `ts-source`, `conflict-count`, `tsconfig-count`, `advisory-count`, `notice-count`, `peer-count`, `undetermined-count`, `shim-detected`, `status`, `json`.
+**Outputs:** `ts7`, `ts-version`, `ts-source`, `conflict-count`, `tsconfig-count`, `advisory-count`, `notice-count`, `peer-count`, `undetermined-count`, `shim-detected`, `status`, `probe-status`, `probe-added-count`, `probe-resolved-count`, `json`.
 
 `ts-version` / `ts-source` let a later step branch on what the guard resolved (`node_modules`, `lockfile`, `override`, or `declared`). Conflicts surface as GitHub **error annotations** pointing at exact `tsconfig.json` lines, with warnings on TS 6, non-failing notices for advisories, and a job-summary line.
 
@@ -509,8 +512,8 @@ On either setup, `ts7-compat-guard@v3.2.0` still declares `node20`, only until 2
 ```bash
 npm install
 npm run build     # bundle src/action.js -> dist/action.js (esbuild; inlines semver + db.json)
-npm test          # 273 checks: core, tsconfig (7.0 + 7.1), readiness/shim/alias, peer scan, effective-TS, db --check, report, SARIF, CLI, Action, dist, codemod, --probe
-npm run probe:tsc # every removed-option + es2026 rule against real TypeScript 6.0.3 and 7.1.1-rc (installs both)
+npm test          # 279 checks: core, tsconfig (7.0 + 7.1), readiness/shim/alias, peer scan, effective-TS, db --check, report, SARIF, CLI, Action, dist, codemod, --probe
+npm run probe:tsc # every removed-option, es2026, and disableDynamicImportExtensionRewriting rule against real TypeScript 6.0.3 and 7.1.2 (installs both)
 ```
 
 The Action runs from the committed self-contained bundle `dist/action.js`, so **re-run `npm run build` and commit `dist/` before tagging a release** (CI enforces this).
