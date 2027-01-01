@@ -641,8 +641,8 @@ function evaluateTsconfig(parsed, ctx = {}) {
 
   // contentMappers: introduced in TypeScript 7.1 (requires --runExternalCode on CLI).
   if (Array.isArray(parsed.contentMappers) && parsed.contentMappers.length > 0) {
-    const loc = locateKey(raw, 'contentMappers');
     if (ts71) {
+      const loc = locateKey(raw, 'contentMappers');
       advisories.push({
         category: 'risk',
         id: 'content-mappers-run-external-code',

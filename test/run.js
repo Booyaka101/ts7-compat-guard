@@ -2864,6 +2864,41 @@ test('action probe single, warn, probe-bin implicit enable, disabled, unavailabl
     assert.strictEqual(unavailOuts['probe-status'], 'unavailable');
     assert.strictEqual(unavailOuts['probe-added-count'], '0');
     assert.strictEqual(unavailOuts['probe-resolved-count'], '0');
+
+    // 6. Compiler crashes with no parseable diagnostics -> probe-status=error, fail exits 1, warn exits 0.
+    writeTree(dir, {
+      'crash-tsgo.js':
+        "if (process.argv.includes('--version')) { console.log('Version 7.1.2'); process.exit(0); }\n" +
+        "console.error('fatal: unexpected compiler crash');\n" +
+        'process.exit(2);\n',
+    });
+    fs.writeFileSync(outFile, '');
+    const crashFail = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'fail',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': './crash-tsgo.js',
+        GITHUB_OUTPUT: outFile,
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(crashFail.status, 1, crashFail.stdout + crashFail.stderr);
+    assert.strictEqual(parseGhOutputs(fs.readFileSync(outFile, 'utf8'))['probe-status'], 'error');
+    const crashWarn = spawnAction(
+      {
+        'INPUT_PACKAGE-DIR': '.',
+        INPUT_MODE: 'warn',
+        INPUT_PEERS: 'false',
+        INPUT_PROBE: 'true',
+        'INPUT_PROBE-BIN': './crash-tsgo.js',
+      },
+      ACTION_PATH,
+      { cwd: dir }
+    );
+    assert.strictEqual(crashWarn.status, 0, crashWarn.stdout + crashWarn.stderr);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

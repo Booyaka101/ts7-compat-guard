@@ -2914,8 +2914,8 @@ var require_tsconfig = __commonJS({
         );
       }
       if (Array.isArray(parsed.contentMappers) && parsed.contentMappers.length > 0) {
-        const loc = locateKey(raw, "contentMappers");
         if (ts71) {
+          const loc = locateKey(raw, "contentMappers");
           advisories.push({
             category: "risk",
             id: "content-mappers-run-external-code",
@@ -5999,7 +5999,7 @@ function main() {
 
 Scanned **${agg.summary.packagesScanned}** package(s): **${agg.summary.activeConflictPackages}** with active conflicts, **${agg.summary.packagesWithConflicts - agg.summary.activeConflictPackages}** with warnings, **${agg.summary.totalPeerFindings || 0}** installed-tree peer finding(s), **${agg.summary.totalNotices || 0}** notice(s), **${agg.summary.totalAdvisories}** advisory(ies)${agg.summary.shimDetected ? " \u2014 TS6 API shim detected" : ""}.` + probeSummarySuffix(probeStats2)
     );
-    if (probeStats2.hasExplicitError) {
+    if (probeStats2.hasExplicitError || effectiveMode === "fail" && probeStats2.status === "error") {
       process.exitCode = 1;
     } else if (effectiveMode === "fail" && agg.summary.activeConflictPackages > 0) {
       emit("error", `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7 conflicts.`);
@@ -6055,7 +6055,7 @@ Scanned **${agg.summary.packagesScanned}** package(s): **${agg.summary.activeCon
 
 \`typescript\` ${result.typescript.raw || "n/a"} \u2192 ${result.ts7 ? result.ts71 ? "TypeScript 7.1+ detected" : "TypeScript 7.0 detected" : result.typescript.undetermined ? "undetermined" : "TypeScript 6.x"} \xB7 **${result.activeConflictCount}** conflict(s), **${result.warningCount}** warning(s), **${result.peerFindingCount || 0}** installed-tree peer finding(s), **${result.advisoryCount}** advisory(ies) (status: ${json.status}).` + probeSummarySuffix(probeStats)
   );
-  if (probeStats.hasExplicitError) {
+  if (probeStats.hasExplicitError || effectiveMode === "fail" && probeStats.status === "error") {
     process.exitCode = 1;
   } else if (effectiveMode === "fail" && result.hasActiveConflict) {
     emit("error", `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7 conflict(s) detected.`);

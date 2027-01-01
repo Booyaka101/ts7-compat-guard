@@ -305,7 +305,7 @@ function main() {
         probeSummarySuffix(probeStats)
     );
 
-    if (probeStats.hasExplicitError) {
+    if (probeStats.hasExplicitError || (effectiveMode === 'fail' && probeStats.status === 'error')) {
       process.exitCode = 1;
     } else if (effectiveMode === 'fail' && agg.summary.activeConflictPackages > 0) {
       emit('error', `ts7-compat-guard failed: ${agg.summary.activeConflictPackages} package(s) have active TypeScript 7 conflicts.`);
@@ -379,7 +379,7 @@ function main() {
       probeSummarySuffix(probeStats)
   );
 
-  if (probeStats.hasExplicitError) {
+  if (probeStats.hasExplicitError || (effectiveMode === 'fail' && probeStats.status === 'error')) {
     process.exitCode = 1;
   } else if (effectiveMode === 'fail' && result.hasActiveConflict) {
     emit('error', `ts7-compat-guard failed: ${result.activeConflictCount} build-breaking TypeScript 7 conflict(s) detected.`);
