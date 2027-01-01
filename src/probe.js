@@ -433,7 +433,7 @@ function detectProbeRuntime(dir, opts = {}) {
     available: false,
     explicit: false,
     error:
-      'Native TypeScript 7 compiler (typescript/sync, tsgo, or typescript >= 7.0) not found. Install @typescript/native-preview or typescript@^7.1.1-rc, or pass --probe-bin <path>.',
+      'Native TypeScript 7 compiler (typescript/sync, tsgo, or typescript >= 7.0) not found. Install @typescript/native-preview or typescript@^7.1.2, or pass --probe-bin <path>.',
   };
 }
 
