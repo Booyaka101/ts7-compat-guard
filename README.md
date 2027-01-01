@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Quick Start" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
-  <a href="https://github.com/Booyaka101/ts7-compat-guard/releases/tag/v3.6.0"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Release v3.6.0" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
+  <a href="https://github.com/Booyaka101/ts7-compat-guard/releases/tag/v3.7.0"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Release v3.7.0" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
   <a href="https://www.npmjs.com/package/ts7-compat-guard"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="npm Package" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
 </p>
 
